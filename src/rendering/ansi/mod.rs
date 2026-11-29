@@ -1,9 +1,9 @@
 mod error;
-
-pub mod platform;
-pub mod sequence;
-pub mod shortest;
-pub mod terminal;
-pub mod writer;
+mod platform;
+mod sequence;
+mod shortest;
+mod terminal;
+mod writer;
 
 pub use error::{Error, Result};
+pub use terminal::Terminal;

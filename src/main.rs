@@ -1,7 +1,7 @@
 use reticuli::{
     common::size::Size,
     diagnostics::checker::Checker,
-    rendering::{ansi::terminal::Terminal, gpu::Window},
+    rendering::{ansi::Terminal, gpu::Window},
 };
 
 fn main() {
