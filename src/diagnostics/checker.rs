@@ -29,7 +29,7 @@ impl Painter for Checker {
         let interval = Pace::interval(60);
         let pace = Pace::from(interval);
         let elapsed = self.origin.elapsed();
-        let shift = (elapsed.as_millis() / interval.as_millis()) as u32;
+        let shift = (elapsed.as_nanos() / interval.as_nanos()) as u32;
 
         canvas.fill_with(|position| {
             let x = position.x() as u32 + shift;

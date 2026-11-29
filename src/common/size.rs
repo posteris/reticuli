@@ -34,12 +34,22 @@ impl Size {
 
     #[inline]
     pub const fn last(self) -> Position {
-        Position::new(self.width - 1, self.height - 1)
+        Position::new(self.width.saturating_sub(1), self.height.saturating_sub(1))
     }
 }
 
 impl From<Size> for (u16, u16) {
     fn from(size: Size) -> Self {
         (size.width(), size.height())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn last_saturates_on_empty_dimensions() {
+        assert_eq!(Size::new(0, 0).last(), Position::ZERO);
     }
 }

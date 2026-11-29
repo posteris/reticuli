@@ -30,7 +30,23 @@ impl Sequence for Shortest {
 
     #[inline]
     fn length(self) -> usize {
-        todo!()
+        let to = self.1;
+        let Some(from) = self.0 else {
+            return Absolute(to).length();
+        };
+
+        if from == to {
+            return 0;
+        }
+
+        let relative = vertical_length(from.y(), to.y()) + horizontal_length(from.x(), to.x());
+        let absolute = Absolute(to).length();
+
+        if relative < absolute {
+            relative
+        } else {
+            absolute
+        }
     }
 }
 
@@ -107,5 +123,28 @@ fn encode_horizontal(buffer: &mut Vec<u8>, from: u16, to: u16) {
         }
     } else {
         Column(to).encode(buffer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn length_matches_encoded_bytes() {
+        let origin = Position::ZERO;
+        let cases = [
+            (None, Position::new(1, 2)),
+            (Some(origin), origin),
+            (Some(origin), Position::new(1, 2)),
+            (Some(Position::new(5, 9)), Position::new(2, 1)),
+            (Some(Position::new(2, 1)), Position::new(9, 5)),
+        ];
+
+        for (from, to) in cases {
+            let mut buffer = Vec::new();
+            Shortest(from, to).encode(&mut buffer);
+            assert_eq!(Shortest(from, to).length(), buffer.len());
+        }
     }
 }
