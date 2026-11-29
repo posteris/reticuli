@@ -84,7 +84,7 @@ impl Terminal {
             self.writer.emit_move(delta.position());
             self.writer.emit_foreground(delta.cell().foreground());
             self.writer.emit_background(delta.cell().background());
-            self.writer.emit_glyph_u8(delta.cell().glyph());
+            self.writer.emit_glyph(delta.cell().glyph());
         }
     }
 

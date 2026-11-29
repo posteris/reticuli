@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Instant};
+use std::{mem::size_of, sync::Arc, time::Instant};
 
 use bytemuck::cast_slice;
 use winit::{
@@ -11,23 +11,30 @@ use winit::{
 };
 
 use crate::{
-    common::{cell::Cell, size::Size},
+    common::{cell::Cell, color::Color, glyph::Glyph, size::Size},
     rendering::{canvas::Canvas, pace::Pace, painter::Painter},
 };
 
 const CELL_WIDTH_PX: u32 = 8;
 const CELL_HEIGHT_PX: u32 = 16;
-const FRAME_BUFFERS: usize = 3;
-const STAGING_CHUNK_BYTES: u64 = 256 * 1024;
+
+// Cell maps directly to the shader's three-u32 struct: two RGBA words and one
+// word for the glyph (currently one byte plus explicit padding).
+const _: () = {
+    assert!(size_of::<Color>() == size_of::<u32>());
+    assert!(size_of::<Glyph>() == size_of::<u32>());
+    assert!(size_of::<Cell>() == size_of::<u32>() * 3);
+};
 
 const SHADER: &str = r#"
 struct VertexOut {
     @builtin(position) position: vec4f,
 };
 
-struct Cell {
+struct GpuCell {
     foreground: u32,
     background: u32,
+    glyph: u32,
 };
 
 struct Grid {
@@ -35,7 +42,7 @@ struct Grid {
     cell_size: vec2u,
 };
 
-@group(0) @binding(0) var<storage, read> cells: array<Cell>;
+@group(0) @binding(0) var<storage, read> cells: array<GpuCell>;
 @group(0) @binding(1) var<uniform> grid: Grid;
 
 @vertex
@@ -53,14 +60,6 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VertexOut {
     return out;
 }
 
-fn unpack_rgb(packed: u32) -> vec3f {
-    return vec3f(
-        f32(packed & 0xffu) / 255.0,
-        f32((packed >> 8u) & 0xffu) / 255.0,
-        f32((packed >> 16u) & 0xffu) / 255.0,
-    );
-}
-
 @fragment
 fn fs_main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let coord = vec2u(floor(position.xy / vec2f(grid.cell_size)));
@@ -71,25 +70,26 @@ fn fs_main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
     let index = coord.y * grid.size.x + coord.x;
 
-    return vec4f(unpack_rgb(cells[index].background), 1.0);
+    return unpack4x8unorm(cells[index].background);
 }
 "#;
 
 pub struct Window {
     canvas: Canvas,
-    window: Option<Arc<WinitWindow>>,
-    surface: Option<wgpu::Surface<'static>>,
-    device: Option<wgpu::Device>,
-    queue: Option<wgpu::Queue>,
-    config: Option<wgpu::SurfaceConfiguration>,
-    pipeline: Option<wgpu::RenderPipeline>,
-    bind_group_layout: Option<wgpu::BindGroupLayout>,
-    cells_buffers: Vec<wgpu::Buffer>,
-    bind_groups: Vec<wgpu::BindGroup>,
-    grid_buffer: Option<wgpu::Buffer>,
-    staging_belt: Option<wgpu::util::StagingBelt>,
-    frame: usize,
+    state: Option<State>,
     next_paint: Option<Instant>,
+}
+
+struct State {
+    window: Arc<WinitWindow>,
+    surface: wgpu::Surface<'static>,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    config: wgpu::SurfaceConfiguration,
+    pipeline: wgpu::RenderPipeline,
+    bind_group: wgpu::BindGroup,
+    cells_buffer: wgpu::Buffer,
+    grid_buffer: wgpu::Buffer,
 }
 
 impl Window {
@@ -99,18 +99,7 @@ impl Window {
 
         Self {
             canvas: Canvas::new(size),
-            window: None,
-            surface: None,
-            device: None,
-            queue: None,
-            config: None,
-            pipeline: None,
-            bind_group_layout: None,
-            cells_buffers: Vec::new(),
-            bind_groups: Vec::new(),
-            grid_buffer: None,
-            staging_belt: None,
-            frame: 0,
+            state: None,
             next_paint: None,
         }
     }
@@ -126,8 +115,8 @@ impl Window {
 
     #[inline]
     fn request_redraw(&self) {
-        if let Some(window) = self.window.as_ref() {
-            window.request_redraw();
+        if let Some(state) = &self.state {
+            state.window.request_redraw();
         }
     }
 
@@ -160,9 +149,8 @@ impl Window {
         let window_size = window.inner_size();
         let caps = surface.get_capabilities(&adapter);
 
-        // Cell colors from `Canvas` are already sRGB bytes, so use a non-sRGB
-        // surface format. An sRGB format would encode them a second time and
-        // make every color noticeably lighter.
+        // Cell colors are already sRGB bytes. A non-sRGB surface avoids encoding
+        // them a second time, and Srgb keeps the expected color space.
         let format = caps
             .formats
             .iter()
@@ -178,7 +166,7 @@ impl Window {
         config.present_mode = wgpu::PresentMode::Fifo;
         surface.configure(&device, &config);
 
-        let cells_buffers = Self::create_cells_buffers(&device, size);
+        let cells_buffer = Self::create_cells_buffer(&device, size);
         let grid_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: 16,
@@ -186,7 +174,6 @@ impl Window {
             mapped_at_creation: false,
         });
         Self::write_grid(&queue, &grid_buffer, size);
-        let staging_belt = wgpu::util::StagingBelt::new(device.clone(), STAGING_CHUNK_BYTES);
 
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
@@ -213,21 +200,18 @@ impl Window {
                 },
             ],
         });
-
-        let bind_groups =
-            Self::create_bind_groups(&device, &bind_group_layout, &cells_buffers, &grid_buffer);
+        let bind_group =
+            Self::create_bind_group(&device, &bind_group_layout, &cells_buffer, &grid_buffer);
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: None,
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
         });
-
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&bind_group_layout)],
             immediate_size: 0,
         });
-
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: None,
             layout: Some(&pipeline_layout),
@@ -254,18 +238,17 @@ impl Window {
             cache: None,
         });
 
-        self.window = Some(window);
-        self.surface = Some(surface);
-        self.device = Some(device);
-        self.queue = Some(queue);
-        self.config = Some(config);
-        self.pipeline = Some(pipeline);
-        self.bind_group_layout = Some(bind_group_layout);
-        self.cells_buffers = cells_buffers;
-        self.bind_groups = bind_groups;
-        self.grid_buffer = Some(grid_buffer);
-        self.staging_belt = Some(staging_belt);
-        self.frame = 0;
+        self.state = Some(State {
+            window,
+            surface,
+            device,
+            queue,
+            config,
+            pipeline,
+            bind_group,
+            cells_buffer,
+            grid_buffer,
+        });
         self.next_paint = None;
 
         self.request_redraw();
@@ -283,37 +266,26 @@ impl Window {
 
             WindowEvent::Resized(pixels) => {
                 let size = grid_size(pixels);
-
                 self.canvas.resize(size);
 
+                if let Some(state) = &mut self.state
+                    && pixels.width > 0
+                    && pixels.height > 0
                 {
-                    if let (Some(surface), Some(device), Some(config)) =
-                        (&self.surface, &self.device, &mut self.config)
-                        && pixels.width > 0
-                        && pixels.height > 0
-                    {
-                        config.width = pixels.width;
-                        config.height = pixels.height;
-                        surface.configure(device, config);
-                    }
-                }
+                    state.config.width = pixels.width;
+                    state.config.height = pixels.height;
+                    state.surface.configure(&state.device, &state.config);
 
-                {
-                    if let (Some(device), Some(queue), Some(layout), Some(grid_buffer)) = (
-                        &self.device,
-                        &self.queue,
-                        &self.bind_group_layout,
-                        &self.grid_buffer,
-                    ) {
-                        Self::write_grid(queue, grid_buffer, size);
+                    Self::write_grid(&state.queue, &state.grid_buffer, size);
+                    state.cells_buffer = Self::create_cells_buffer(&state.device, size);
 
-                        let cells_buffers = Self::create_cells_buffers(device, size);
-                        let bind_groups =
-                            Self::create_bind_groups(device, layout, &cells_buffers, grid_buffer);
-
-                        self.cells_buffers = cells_buffers;
-                        self.bind_groups = bind_groups;
-                    }
+                    let layout = state.pipeline.get_bind_group_layout(0);
+                    state.bind_group = Self::create_bind_group(
+                        &state.device,
+                        &layout,
+                        &state.cells_buffer,
+                        &state.grid_buffer,
+                    );
                 }
 
                 self.request_redraw();
@@ -326,33 +298,31 @@ impl Window {
     }
 
     fn render(&mut self, painter: &mut impl Painter) {
-        let surface = self.surface.as_ref().unwrap();
-        let device = self.device.as_ref().unwrap();
-        let queue = self.queue.as_ref().unwrap();
-        let pipeline = self.pipeline.as_ref().unwrap();
-        let config = self.config.as_ref().unwrap();
+        let Some(state) = self.state.as_ref() else {
+            return;
+        };
 
         // Acquire first. With Fifo this blocks until the presentation queue has
         // room, which paces CPU work before the painter runs.
-        let (texture, reconfigure) = match surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(texture) => (texture, false),
-            wgpu::CurrentSurfaceTexture::Suboptimal(texture) => (texture, true),
+        let mut reconfigure = false;
+        let texture = match state.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(texture) => texture,
+            wgpu::CurrentSurfaceTexture::Suboptimal(texture) => {
+                reconfigure = true;
+                texture
+            }
             wgpu::CurrentSurfaceTexture::Outdated => {
-                surface.configure(device, config);
+                state.surface.configure(&state.device, &state.config);
                 self.request_redraw();
                 return;
             }
-            wgpu::CurrentSurfaceTexture::Timeout => {
-                self.request_redraw();
-                return;
-            }
-            wgpu::CurrentSurfaceTexture::Occluded
+            wgpu::CurrentSurfaceTexture::Timeout
+            | wgpu::CurrentSurfaceTexture::Occluded
             | wgpu::CurrentSurfaceTexture::Lost
             | wgpu::CurrentSurfaceTexture::Validation => return,
         };
 
-        let pace = painter.paint(&mut self.canvas);
-        let redraw_now = match pace {
+        let redraw_now = match painter.paint(&mut self.canvas) {
             Pace::Next => {
                 self.next_paint = None;
                 true
@@ -367,28 +337,16 @@ impl Window {
             }
         };
 
-        let index = self.frame % FRAME_BUFFERS;
-        let bytes = wgpu::BufferSize::new(
-            self.canvas.size().area() as u64 * std::mem::size_of::<Cell>() as u64,
-        )
-        .unwrap();
-
-        let mut encoder =
-            device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
-
-        {
-            let belt = self.staging_belt.as_mut().unwrap();
-            let mut view = belt.write_buffer(&mut encoder, &self.cells_buffers[index], 0, bytes);
-            view.copy_from_slice(cast_slice::<Cell, u8>(self.canvas.cells()));
-        }
-        self.staging_belt
-            .as_mut()
-            .unwrap()
-            .finish_and_recall_on_submit(&encoder);
+        state.queue.write_buffer(&state.cells_buffer, 0, unsafe {
+            cells_as_bytes(self.canvas.cells())
+        });
 
         let view = texture
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = state
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
 
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -404,39 +362,32 @@ impl Window {
                 ..Default::default()
             });
 
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, &self.bind_groups[index], &[]);
+            pass.set_pipeline(&state.pipeline);
+            pass.set_bind_group(0, &state.bind_group, &[]);
             pass.draw(0..3, 0..1);
         }
 
-        queue.submit(Some(encoder.finish()));
-        queue.present(texture);
+        state.queue.submit(Some(encoder.finish()));
+        state.queue.present(texture);
 
         if reconfigure {
-            surface.configure(device, config);
+            state.surface.configure(&state.device, &state.config);
         }
 
         self.canvas.clear_delta();
-        self.frame += 1;
 
         if redraw_now {
             self.request_redraw();
         }
     }
 
-    fn create_cells_buffers(device: &wgpu::Device, size: Size) -> Vec<wgpu::Buffer> {
-        let bytes = size.area() as u64 * std::mem::size_of::<Cell>() as u64;
-
-        (0..FRAME_BUFFERS)
-            .map(|_| {
-                device.create_buffer(&wgpu::BufferDescriptor {
-                    label: None,
-                    size: bytes,
-                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                })
-            })
-            .collect()
+    fn create_cells_buffer(device: &wgpu::Device, size: Size) -> wgpu::Buffer {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: size.area() as u64 * size_of::<Cell>() as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
     }
 
     fn write_grid(queue: &wgpu::Queue, buffer: &wgpu::Buffer, size: Size) {
@@ -452,35 +403,28 @@ impl Window {
         );
     }
 
-    fn create_bind_groups(
+    fn create_bind_group(
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
-        cells_buffers: &[wgpu::Buffer],
+        cells_buffer: &wgpu::Buffer,
         grid_buffer: &wgpu::Buffer,
-    ) -> Vec<wgpu::BindGroup> {
-        cells_buffers
-            .iter()
-            .map(|cells_buffer| {
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: None,
-                    layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::Buffer(
-                                cells_buffer.as_entire_buffer_binding(),
-                            ),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::Buffer(
-                                grid_buffer.as_entire_buffer_binding(),
-                            ),
-                        },
-                    ],
-                })
-            })
-            .collect()
+    ) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(
+                        cells_buffer.as_entire_buffer_binding(),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Buffer(grid_buffer.as_entire_buffer_binding()),
+                },
+            ],
+        })
     }
 }
 
@@ -518,6 +462,15 @@ impl<P: Painter> ApplicationHandler for App<'_, P> {
         self.backend
             .handle_event(event_loop, window_id, event, self.painter);
     }
+}
+
+#[inline]
+unsafe fn cells_as_bytes(cells: &[Cell]) -> &[u8] {
+    // SAFETY: Cell is repr(C), Color and Glyph occupy exactly one u32 each with
+    // no implicit padding, and the assertion above matches Cell's stride to the
+    // shader's three-u32 struct. Every field bit pattern is valid, so the byte
+    // view is sound.
+    unsafe { std::slice::from_raw_parts(cells.as_ptr().cast::<u8>(), size_of_val(cells)) }
 }
 
 fn grid_size(pixels: PhysicalSize<u32>) -> Size {

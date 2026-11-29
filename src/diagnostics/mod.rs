@@ -1,3 +1,3 @@
 pub mod chaos;
-pub mod profiler;
+pub mod checker;
 pub mod watch;

@@ -273,9 +273,10 @@ impl Canvas {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::color::Color;
+    use crate::common::{color::Color, glyph::Glyph};
 
-    const A: Cell = Cell::new(Color::BLACK, Color::BLACK, b'a');
+    const GLYPH_A: Glyph = Glyph::from_u8(b'a');
+    const A: Cell = Cell::new(Color::BLACK, Color::BLACK, GLYPH_A);
 
     fn size(width: u16, height: u16) -> Size {
         Size::new(width, height)

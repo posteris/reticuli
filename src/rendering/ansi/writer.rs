@@ -1,4 +1,5 @@
 use crate::common::color::Color;
+use crate::common::glyph::Glyph;
 use crate::common::position::Position;
 use crate::common::size::Size;
 use crate::rendering::ansi::sequence::{self, Sequence};
@@ -110,8 +111,8 @@ impl Writer {
     }
 
     #[inline]
-    pub fn emit_glyph_u8(&mut self, glyph: u8) {
-        self.buffer.push(glyph);
+    pub fn emit_glyph(&mut self, glyph: Glyph) {
+        self.buffer.push(glyph.codepoint());
         self.advance();
     }
 
@@ -145,6 +146,9 @@ impl Writer {
 mod tests {
     use super::*;
 
+    const GLYPH_A: Glyph = Glyph::from_u8(b'a');
+    const GLYPH_B: Glyph = Glyph::from_u8(b'b');
+
     fn size() -> Size {
         Size::new(4, 2)
     }
@@ -153,9 +157,9 @@ mod tests {
         Writer::new(size())
     }
 
-    fn write_at(writer: &mut Writer, target: Position, glyph: u8) {
+    fn write_at(writer: &mut Writer, target: Position, glyph: Glyph) {
         writer.emit_move(target);
-        writer.emit_glyph_u8(glyph);
+        writer.emit_glyph(glyph);
     }
 
     #[test]
@@ -175,16 +179,16 @@ mod tests {
     #[test]
     fn sequential_writes_need_no_movement() {
         let mut writer = writer();
-        write_at(&mut writer, Position::ZERO, b'a');
+        write_at(&mut writer, Position::ZERO, GLYPH_A);
         writer.clear();
-        write_at(&mut writer, Position::new(1, 0), b'b');
+        write_at(&mut writer, Position::new(1, 0), GLYPH_B);
         assert_eq!(writer.written(), b"b");
     }
 
     #[test]
     fn writes_advance_one_column() {
         let mut writer = writer();
-        write_at(&mut writer, Position::ZERO, b'a');
+        write_at(&mut writer, Position::ZERO, GLYPH_A);
         writer.clear();
         writer.emit_move(Position::new(1, 0));
         assert!(writer.written().is_empty());
@@ -193,16 +197,16 @@ mod tests {
     #[test]
     fn wrapping_to_the_next_row_needs_no_movement() {
         let mut writer = writer();
-        write_at(&mut writer, Position::new(3, 0), b'a');
+        write_at(&mut writer, Position::new(3, 0), GLYPH_A);
         writer.clear();
-        write_at(&mut writer, Position::new(0, 1), b'b');
+        write_at(&mut writer, Position::new(0, 1), GLYPH_B);
         assert_eq!(writer.written(), b"b");
     }
 
     #[test]
     fn moving_after_a_pending_wrap_uses_the_physical_cursor() {
         let mut writer = writer();
-        write_at(&mut writer, Position::new(3, 0), b'a');
+        write_at(&mut writer, Position::new(3, 0), GLYPH_A);
         writer.clear();
         writer.emit_move(Position::new(1, 0));
         assert_eq!(writer.written(), b"\x1b[2D");
@@ -211,7 +215,7 @@ mod tests {
     #[test]
     fn moving_to_the_wrapped_position_cancels_the_wrap() {
         let mut writer = writer();
-        write_at(&mut writer, Position::new(3, 0), b'a');
+        write_at(&mut writer, Position::new(3, 0), GLYPH_A);
         writer.clear();
         writer.emit_move(Position::new(3, 0));
         assert_eq!(writer.written(), b"\x1b[1;4H");
@@ -220,7 +224,7 @@ mod tests {
     #[test]
     fn last_cell_does_not_set_pending_wrap() {
         let mut writer = writer();
-        write_at(&mut writer, Position::new(3, 1), b'a');
+        write_at(&mut writer, Position::new(3, 1), GLYPH_A);
         writer.clear();
         writer.emit_move(Position::new(3, 1));
         assert!(writer.written().is_empty());
@@ -229,7 +233,7 @@ mod tests {
     #[test]
     fn forgetting_forces_an_absolute_move() {
         let mut writer = writer();
-        write_at(&mut writer, Position::ZERO, b'a');
+        write_at(&mut writer, Position::ZERO, GLYPH_A);
         writer.forget();
         writer.clear();
         writer.emit_move(Position::new(1, 0));
@@ -239,7 +243,7 @@ mod tests {
     #[test]
     fn resizing_forgets_the_cursor() {
         let mut writer = writer();
-        write_at(&mut writer, Position::ZERO, b'a');
+        write_at(&mut writer, Position::ZERO, GLYPH_A);
         writer.resize(size());
         writer.clear();
         writer.emit_move(Position::new(1, 0));
