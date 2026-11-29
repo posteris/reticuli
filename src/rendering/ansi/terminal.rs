@@ -1,21 +1,24 @@
 use std::{
     fs::File,
-    io::{Result, Write},
+    io::Write,
     thread,
     time::{Duration, Instant},
 };
 
-use crate::rendering::{
-    ansi::{
-        platform::{raw_stdout, terminal_size},
-        writer::Writer,
+use crate::{
+    common::size::Size,
+    rendering::{
+        ansi::{Result, platform, writer::Writer},
+        canvas::Canvas,
+        pace::Pace,
+        painter::Painter,
     },
-    canvas::Canvas,
-    pace::Pace,
-    painter::Painter,
 };
 
-const WAIT_POLL_INTERVAL: Duration = Duration::from_millis(50);
+#[inline]
+fn usable_size(size: Size) -> Size {
+    Size::new(size.width().max(1), size.height().max(1))
+}
 
 pub struct Terminal {
     canvas: Canvas,
@@ -26,8 +29,8 @@ pub struct Terminal {
 impl Terminal {
     #[inline]
     pub fn new() -> Result<Self> {
-        let mut output = raw_stdout()?;
-        let size = terminal_size(&output)?;
+        let mut output = platform::raw_stdout()?;
+        let size = usable_size(platform::terminal_size(&output)?);
 
         let canvas = Canvas::new(size);
         let mut writer = Writer::new(size);
@@ -43,7 +46,9 @@ impl Terminal {
         })
     }
 
+    #[inline]
     pub fn run(&mut self, painter: &mut impl Painter) -> Result<()> {
+        const WAIT_POLL_INTERVAL: Duration = Duration::from_millis(50);
         loop {
             self.events()?;
 
@@ -63,8 +68,8 @@ impl Terminal {
     }
 
     #[inline]
-    pub(crate) fn events(&mut self) -> Result<()> {
-        let size = terminal_size(&self.output)?;
+    fn events(&mut self) -> Result<()> {
+        let size = usable_size(platform::terminal_size(&self.output)?);
         if self.canvas.size() != size {
             self.canvas.resize(size);
             self.writer.resize(size);
@@ -74,12 +79,12 @@ impl Terminal {
     }
 
     #[inline]
-    pub(crate) fn paint(&mut self, painter: &mut impl Painter) -> Pace {
+    fn paint(&mut self, painter: &mut impl Painter) -> Pace {
         painter.paint(&mut self.canvas)
     }
 
     #[inline]
-    pub(crate) fn present(&mut self) {
+    fn present(&mut self) {
         for delta in self.canvas.delta() {
             self.writer.emit_move(delta.position());
             self.writer.emit_foreground(delta.cell().foreground());
@@ -89,11 +94,11 @@ impl Terminal {
     }
 
     #[inline]
-    pub(crate) fn flush(&mut self) -> Result<()> {
+    fn flush(&mut self) -> Result<()> {
         if let Err(error) = self.output.write_all(self.writer.written()) {
             self.writer.forget();
             self.writer.clear();
-            return Err(error);
+            return Err(error.into());
         }
 
         self.writer.clear();
