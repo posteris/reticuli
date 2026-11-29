@@ -1,7 +1,4 @@
-use crate::{
-    common::{color::Color, position::Position},
-    rendering::ansi::digits::Digits,
-};
+use crate::common::{color::Color, digits::Digits, position::Position};
 
 pub trait Sequence: Sized {
     fn encode(self, buffer: &mut Vec<u8>);
