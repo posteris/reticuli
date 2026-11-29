@@ -1,5 +1,3 @@
-use std::thread;
-
 use reticuli::{
     common::size::Size,
     diagnostics::checker::Checker,
@@ -7,15 +5,16 @@ use reticuli::{
 };
 
 fn main() {
-    let handler = thread::spawn(|| {
-        let mut painter = Checker::new();
-        Terminal::new().unwrap().run(&mut painter).unwrap();
-    });
-
-    {
-        let mut painter = Checker::new();
-        Window::new(Size::new(80, 40)).run(&mut painter).unwrap();
+    match std::env::args().nth(1).as_deref() {
+        Some("--window") => {
+            let mut painter = Checker::new();
+            Window::new(Size::new(80, 40)).run(&mut painter).unwrap();
+        }
+        Some("--terminal") => {
+            let mut painter = Checker::new();
+            Terminal::new().unwrap().run(&mut painter).unwrap();
+        }
+        None => println!("Usage: reticuli --window | --terminal"),
+        Some(_) => {}
     }
-
-    handler.join().unwrap();
 }
