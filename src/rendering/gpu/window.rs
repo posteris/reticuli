@@ -108,13 +108,13 @@ impl Window {
                 self.request_redraw();
             }
 
-            WindowEvent::RedrawRequested => self.render(painter),
+            WindowEvent::RedrawRequested => self.render(event_loop, painter),
 
             _ => {}
         }
     }
 
-    fn render(&mut self, painter: &mut impl Painter) {
+    fn render(&mut self, event_loop: &ActiveEventLoop, painter: &mut impl Painter) {
         let Some(state) = self.state.as_ref() else {
             return;
         };
@@ -142,7 +142,7 @@ impl Window {
         };
 
         let redraw_now = match painter.paint(&mut self.canvas) {
-            Pace::Next => {
+            Pace::Soon => {
                 self.next_paint = None;
                 true
             }
@@ -150,8 +150,13 @@ impl Window {
                 self.next_paint = Some(deadline);
                 false
             }
-            Pace::Wait => {
+            Pace::Event => {
                 self.next_paint = None;
+                false
+            }
+            Pace::Stop => {
+                self.next_paint = None;
+                event_loop.exit();
                 false
             }
         };

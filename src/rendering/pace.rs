@@ -5,9 +5,10 @@ use std::{
 
 #[derive(Clone, Copy, Debug)]
 pub enum Pace {
-    Next,
+    Soon,
     At(Instant),
-    Wait,
+    Event,
+    Stop,
 }
 
 impl Pace {

@@ -71,11 +71,12 @@ impl Terminal {
             self.canvas.clear_delta();
 
             match pace {
-                Pace::Next => {}
+                Pace::Soon => {}
                 Pace::At(deadline) => {
                     thread::sleep(deadline.saturating_duration_since(Instant::now()));
                 }
-                Pace::Wait => thread::sleep(WAIT_POLL_INTERVAL),
+                Pace::Event => thread::sleep(WAIT_POLL_INTERVAL),
+                Pace::Stop => return Ok(()),
             }
         }
     }

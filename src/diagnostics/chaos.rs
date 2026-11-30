@@ -41,6 +41,6 @@ impl Painter for Chaos {
             Cell::solid(color)
         });
 
-        Pace::Next
+        Pace::Soon
     }
 }
