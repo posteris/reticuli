@@ -17,6 +17,14 @@ impl Size {
     }
 
     #[inline]
+    pub const fn try_new(width: u16, height: u16) -> Option<Self> {
+        match (NonZeroU16::new(width), NonZeroU16::new(height)) {
+            (Some(width), Some(height)) => Some(Self { width, height }),
+            _ => None,
+        }
+    }
+
+    #[inline]
     pub const fn width(self) -> u16 {
         self.width.get()
     }
