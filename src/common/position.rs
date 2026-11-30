@@ -26,16 +26,19 @@ impl Position {
     }
 
     #[inline]
+    /// Returns this Position with the x component changed.
     pub const fn with_x(self, x: u16) -> Self {
         Self { x, y: self.y }
     }
 
     #[inline]
+    /// Returns this Position with the y component changed.
     pub const fn with_y(self, y: u16) -> Self {
         Self { x: self.x, y }
     }
 
     #[inline]
+    /// Returns this Position with the x component incremented.
     pub const fn add_x(self, x: u16) -> Self {
         Self {
             x: x + self.x,
@@ -44,6 +47,7 @@ impl Position {
     }
 
     #[inline]
+    /// Returns this Position with the y component incremented.
     pub const fn add_y(self, y: u16) -> Self {
         Self {
             x: self.x,

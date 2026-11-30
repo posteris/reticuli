@@ -17,6 +17,7 @@ impl Size {
     }
 
     #[inline]
+    /// Tries to create a Size from u16s, but returns None if one of them is zero.
     pub const fn try_new(width: u16, height: u16) -> Option<Self> {
         match (NonZeroU16::new(width), NonZeroU16::new(height)) {
             (Some(width), Some(height)) => Some(Self { width, height }),
@@ -35,16 +36,20 @@ impl Size {
     }
 
     #[inline]
+    /// Calculates the area of this Size, multiplying width by height.
     pub const fn area(self) -> u32 {
         self.width() as u32 * self.height() as u32
     }
 
     #[inline]
+    /// Checks if a Position is contained in this Size.
     pub const fn contains(&self, position: Position) -> bool {
+        // Does not need to check lower bounds as Size is treated like a Rect positioned at (0, 0).
         position.x() < self.width() && position.y() < self.height()
     }
 
     #[inline]
+    /// Calculates the last Position possible in this Size.
     pub const fn last(self) -> Position {
         Position::new(
             self.width().saturating_sub(1),
@@ -53,6 +58,7 @@ impl Size {
     }
 
     #[inline]
+    /// Returns the bigger Size between this and other.
     pub const fn max(self, other: Self) -> Self {
         let width = if self.width() >= other.width() {
             self.width
