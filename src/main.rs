@@ -7,13 +7,11 @@ use reticuli::{
 fn main() {
     match std::env::args().nth(1).as_deref() {
         Some("--window") => {
-            let mut painter = Checker::new();
             let size = Size::try_new(80, 40).unwrap();
-            Window::new(size).run(&mut painter).unwrap();
+            Window::new(Checker::new(), size).run().unwrap();
         }
         Some("--terminal") => {
-            let mut painter = Checker::new();
-            Terminal::new().unwrap().run(&mut painter).unwrap();
+            Terminal::new(Checker::new()).unwrap().run().unwrap();
         }
         Some(_) | None => println!("Usage: reticuli --window | --terminal"),
     }

@@ -1,20 +1,16 @@
 use std::sync::Arc;
 
-use winit::{
-    dpi::PhysicalSize,
-    event_loop::ActiveEventLoop,
-    window::{Window as WinitWindow, WindowAttributes},
-};
+use winit::{dpi::PhysicalSize, event_loop::ActiveEventLoop, window::Window as WinitWindow};
 
 use crate::common::size::Size;
 
 use super::{
     Error,
     resources::{
-        CELL_HEIGHT_PX, CELL_WIDTH_PX, create_bind_group, create_cells_buffer, grid_size,
-        write_grid,
+        CELL_HEIGHT_PX, CELL_WIDTH_PX, create_bind_group, create_cells_buffer, create_grid_buffer,
+        grid_size,
     },
-    shader::SHADER,
+    shader,
 };
 
 pub(super) struct State {
@@ -33,7 +29,7 @@ impl State {
     pub(super) fn new(event_loop: &ActiveEventLoop, size: Size) -> Result<(Self, Size), Error> {
         let window = Arc::new(
             event_loop.create_window(
-                WindowAttributes::default()
+                WinitWindow::default_attributes()
                     .with_title("Reticuli")
                     .with_inner_size(PhysicalSize::new(
                         size.width() as u32 * CELL_WIDTH_PX,
@@ -83,54 +79,12 @@ impl State {
         surface.configure(&device, &config);
 
         let cells_buffer = create_cells_buffer(&device, size);
-        let grid_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: 16,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        write_grid(&queue, &grid_buffer, size);
+        let grid_buffer = create_grid_buffer(&device, size);
+        let shader = shader::module(&device);
 
-        let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: None,
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { read_only: true },
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-            ],
-        });
-        let bind_group =
-            create_bind_group(&device, &bind_group_layout, &cells_buffer, &grid_buffer);
-
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: None,
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: None,
-            bind_group_layouts: &[Some(&bind_group_layout)],
-            immediate_size: 0,
-        });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: None,
-            layout: Some(&pipeline_layout),
+            layout: None,
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_main"),
@@ -153,6 +107,12 @@ impl State {
             multiview_mask: None,
             cache: None,
         });
+        let bind_group = create_bind_group(
+            &device,
+            &pipeline.get_bind_group_layout(0),
+            &cells_buffer,
+            &grid_buffer,
+        );
 
         if let Some(error) = pollster::block_on(scope.pop()) {
             return Err(error.into());

@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use winit::{
     application::ApplicationHandler,
     event::{StartCause, WindowEvent},
@@ -19,43 +17,31 @@ use super::{
     state::State,
 };
 
-pub struct Window {
+pub struct Window<P> {
+    painter: P,
     canvas: Canvas,
     state: Option<State>,
-    next_paint: Option<Instant>,
-}
-
-struct App<'a, P: Painter> {
-    backend: &'a mut Window,
-    painter: &'a mut P,
     // winit callbacks cannot return errors, so setup failures are held here and
     // returned by Window::run once the event loop exits.
     error: Option<Error>,
 }
 
-impl Window {
+impl<P: Painter> Window<P> {
     #[inline]
-    pub fn new(size: Size) -> Self {
-        let size = size.max(Size::MIN);
-
+    pub fn new(painter: P, size: Size) -> Self {
         Self {
+            painter,
             canvas: Canvas::new(size),
             state: None,
-            next_paint: None,
+            error: None,
         }
     }
 
-    pub fn run(&mut self, painter: &mut impl Painter) -> Result<(), Error> {
+    pub fn run(mut self) -> Result<(), Error> {
         let event_loop = EventLoop::new()?;
-        let mut app = App {
-            backend: self,
-            painter,
-            error: None,
-        };
+        event_loop.run_app(&mut self)?;
 
-        event_loop.run_app(&mut app)?;
-
-        match app.error {
+        match self.error {
             Some(error) => Err(error),
             None => Ok(()),
         }
@@ -73,7 +59,6 @@ impl Window {
         event_loop: &ActiveEventLoop,
         _window_id: winit::window::WindowId,
         event: WindowEvent,
-        painter: &mut impl Painter,
     ) {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
@@ -108,13 +93,13 @@ impl Window {
                 self.request_redraw();
             }
 
-            WindowEvent::RedrawRequested => self.render(event_loop, painter),
+            WindowEvent::RedrawRequested => self.render(event_loop),
 
             _ => {}
         }
     }
 
-    fn render(&mut self, event_loop: &ActiveEventLoop, painter: &mut impl Painter) {
+    fn render(&mut self, event_loop: &ActiveEventLoop) {
         let Some(state) = self.state.as_ref() else {
             return;
         };
@@ -141,25 +126,14 @@ impl Window {
             }
         };
 
-        let redraw_now = match painter.paint(&mut self.canvas) {
-            Pace::Soon => {
-                self.next_paint = None;
-                true
-            }
+        match self.painter.paint(&mut self.canvas) {
+            Pace::Soon => self.request_redraw(),
             Pace::At(deadline) => {
-                self.next_paint = Some(deadline);
-                false
+                event_loop.set_control_flow(ControlFlow::WaitUntil(deadline));
             }
-            Pace::Event => {
-                self.next_paint = None;
-                false
-            }
-            Pace::Stop => {
-                self.next_paint = None;
-                event_loop.exit();
-                false
-            }
-        };
+            Pace::Event => event_loop.set_control_flow(ControlFlow::Wait),
+            Pace::Stop => event_loop.exit(),
+        }
 
         state.queue.write_buffer(&state.cells_buffer, 0, unsafe {
             cells_as_bytes(self.canvas.cells())
@@ -199,20 +173,16 @@ impl Window {
         }
 
         self.canvas.clear_delta();
-
-        if redraw_now {
-            self.request_redraw();
-        }
     }
 }
 
-impl<P: Painter> ApplicationHandler for App<'_, P> {
+impl<P: Painter> ApplicationHandler for Window<P> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        match State::new(event_loop, self.backend.canvas.size()) {
+        match State::new(event_loop, self.canvas.size()) {
             Ok((state, size)) => {
-                self.backend.canvas.resize(size);
-                self.backend.state = Some(state);
-                self.backend.request_redraw();
+                self.canvas.resize(size);
+                self.state = Some(state);
+                self.request_redraw();
             }
             Err(error) => {
                 self.error = Some(error);
@@ -222,17 +192,8 @@ impl<P: Painter> ApplicationHandler for App<'_, P> {
     }
 
     fn new_events(&mut self, _event_loop: &ActiveEventLoop, cause: StartCause) {
-        if matches!(cause, StartCause::ResumeTimeReached { .. })
-            && self.backend.next_paint.is_some()
-        {
-            self.backend.request_redraw();
-        }
-    }
-
-    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        match self.backend.next_paint {
-            Some(deadline) => event_loop.set_control_flow(ControlFlow::WaitUntil(deadline)),
-            None => event_loop.set_control_flow(ControlFlow::Wait),
+        if matches!(cause, StartCause::ResumeTimeReached { .. }) {
+            self.request_redraw();
         }
     }
 
@@ -242,7 +203,6 @@ impl<P: Painter> ApplicationHandler for App<'_, P> {
         window_id: winit::window::WindowId,
         event: WindowEvent,
     ) {
-        self.backend
-            .handle_event(event_loop, window_id, event, self.painter);
+        self.handle_event(event_loop, window_id, event);
     }
 }

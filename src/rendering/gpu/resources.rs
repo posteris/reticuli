@@ -1,6 +1,7 @@
 use std::{mem::size_of, num::NonZeroU16};
 
 use bytemuck::cast_slice;
+use wgpu::util::DeviceExt;
 use winit::dpi::PhysicalSize;
 
 use crate::common::{cell::Cell, size::Size};
@@ -27,6 +28,16 @@ pub(super) fn grid_size(pixels: PhysicalSize<u32>) -> Size {
     )
 }
 
+#[inline]
+fn grid_data(size: Size) -> [u32; 4] {
+    [
+        size.width() as u32,
+        size.height() as u32,
+        CELL_WIDTH_PX,
+        CELL_HEIGHT_PX,
+    ]
+}
+
 pub(super) fn create_cells_buffer(device: &wgpu::Device, size: Size) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
@@ -36,17 +47,16 @@ pub(super) fn create_cells_buffer(device: &wgpu::Device, size: Size) -> wgpu::Bu
     })
 }
 
+pub(super) fn create_grid_buffer(device: &wgpu::Device, size: Size) -> wgpu::Buffer {
+    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: None,
+        contents: cast_slice::<u32, u8>(&grid_data(size)),
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+    })
+}
+
 pub(super) fn write_grid(queue: &wgpu::Queue, buffer: &wgpu::Buffer, size: Size) {
-    queue.write_buffer(
-        buffer,
-        0,
-        cast_slice::<u32, u8>(&[
-            size.width() as u32,
-            size.height() as u32,
-            CELL_WIDTH_PX,
-            CELL_HEIGHT_PX,
-        ]),
-    );
+    queue.write_buffer(buffer, 0, cast_slice::<u32, u8>(&grid_data(size)));
 }
 
 pub(super) fn create_bind_group(

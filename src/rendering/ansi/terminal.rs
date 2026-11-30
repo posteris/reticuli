@@ -5,27 +5,25 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{
-    common::size::Size,
-    rendering::{
-        ansi::{Result, platform::Platform, sequence::Control, writer::Writer},
-        canvas::Canvas,
-        pace::Pace,
-        painter::Painter,
-    },
+use crate::rendering::{
+    ansi::{Result, platform::Platform, sequence::Control, writer::Writer},
+    canvas::Canvas,
+    pace::Pace,
+    painter::Painter,
 };
 
-pub struct Terminal {
+pub struct Terminal<P> {
+    painter: P,
     canvas: Canvas,
     writer: Writer,
     output: File,
 }
 
-impl Terminal {
+impl<P: Painter> Terminal<P> {
     #[inline]
-    pub fn new() -> Result<Self> {
+    pub fn new(painter: P) -> Result<Self> {
         let mut output = Platform::get_terminal_file()?;
-        let size = Platform::get_terminal_size(&output)?.max(Size::MIN);
+        let size = Platform::get_terminal_size(&output)?;
 
         let canvas = Canvas::new(size);
         let writer = Writer::new(size);
@@ -35,6 +33,7 @@ impl Terminal {
         output.write_all(Control::Clear.slice())?;
 
         Ok(Self {
+            painter,
             canvas,
             writer,
             output,
@@ -42,17 +41,17 @@ impl Terminal {
     }
 
     #[inline]
-    pub fn run(&mut self, painter: &mut impl Painter) -> Result<()> {
+    pub fn run(mut self) -> Result<()> {
         const WAIT_POLL_INTERVAL: Duration = Duration::from_millis(50);
 
         loop {
-            let size = Platform::get_terminal_size(&self.output)?.max(Size::MIN);
+            let size = Platform::get_terminal_size(&self.output)?;
             if self.canvas.size() != size {
                 self.canvas.resize(size);
                 self.writer.resize(size);
             }
 
-            let pace = painter.paint(&mut self.canvas);
+            let pace = self.painter.paint(&mut self.canvas);
 
             for delta in self.canvas.delta() {
                 self.writer.emit_move(delta.position());
@@ -82,7 +81,7 @@ impl Terminal {
     }
 }
 
-impl Drop for Terminal {
+impl<P> Drop for Terminal<P> {
     fn drop(&mut self) {
         let _ = self.output.write_all(Control::Reset.slice());
         let _ = self.output.write_all(Control::Alternate(false).slice());
