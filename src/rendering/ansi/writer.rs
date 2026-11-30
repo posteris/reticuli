@@ -2,8 +2,7 @@ use crate::common::color::Color;
 use crate::common::glyph::Glyph;
 use crate::common::position::Position;
 use crate::common::size::Size;
-use crate::rendering::ansi::sequence::{self, Sequence};
-use crate::rendering::ansi::shortest::Shortest;
+use crate::rendering::ansi::sequence::{Control, Motion, Sequence, Style};
 
 pub struct Writer {
     size: Size,
@@ -38,22 +37,6 @@ impl Writer {
     }
 
     #[inline]
-    pub fn begin(&mut self) {
-        self.clear();
-        sequence::Cursor::<false>.encode(&mut self.buffer);
-        sequence::Alternate::<true>.encode(&mut self.buffer);
-        sequence::Clear.encode(&mut self.buffer);
-    }
-
-    #[inline]
-    pub fn end(&mut self) {
-        self.clear();
-        sequence::Reset.encode(&mut self.buffer);
-        sequence::Cursor::<true>.encode(&mut self.buffer);
-        sequence::Alternate::<false>.encode(&mut self.buffer);
-    }
-
-    #[inline]
     pub fn forget(&mut self) {
         self.cursor = None;
         self.pending_wrap = false;
@@ -65,15 +48,15 @@ impl Writer {
     pub fn resize(&mut self, size: Size) {
         self.clear();
         self.forget();
-        sequence::Reset.encode(&mut self.buffer);
-        sequence::Clear.encode(&mut self.buffer);
+        Control::Reset.encode(&mut self.buffer);
+        Control::Clear.encode(&mut self.buffer);
         self.size = size;
     }
 
     #[inline]
     pub fn emit_move(&mut self, target: Position) {
         let Some(cursor) = self.cursor else {
-            Shortest(None, target).encode(&mut self.buffer);
+            Motion::encode_shortest(&mut self.buffer, None, target);
             self.cursor = Some(target);
             self.pending_wrap = false;
             return;
@@ -84,10 +67,9 @@ impl Writer {
             return;
         }
 
-        Shortest(Some(cursor), target).encode(&mut self.buffer);
-
+        Motion::encode_shortest(&mut self.buffer, Some(cursor), target);
         if self.pending_wrap && cursor == target {
-            sequence::Absolute(target).encode(&mut self.buffer);
+            Motion::Absolute(target).encode(&mut self.buffer);
         }
 
         self.cursor = Some(target);
@@ -97,7 +79,7 @@ impl Writer {
     #[inline]
     pub fn emit_foreground(&mut self, color: Color) {
         if self.foreground != Some(color) {
-            sequence::Foreground(color).encode(&mut self.buffer);
+            Style::Foreground(color).encode(&mut self.buffer);
             self.foreground = Some(color);
         }
     }
@@ -105,7 +87,7 @@ impl Writer {
     #[inline]
     pub fn emit_background(&mut self, color: Color) {
         if self.background != Some(color) {
-            sequence::Background(color).encode(&mut self.buffer);
+            Style::Background(color).encode(&mut self.buffer);
             self.background = Some(color);
         }
     }
@@ -258,20 +240,6 @@ mod tests {
         writer.emit_background(Color::BLACK);
         writer.emit_background(Color::BLACK);
         assert_eq!(writer.written(), b"\x1b[38;2;0;0;0m\x1b[48;2;0;0;0m");
-    }
-
-    #[test]
-    fn begin_writes_startup_controls() {
-        let mut writer = writer();
-        writer.begin();
-        assert_eq!(writer.written(), b"\x1b[?25l\x1b[?1049h\x1b[2J");
-    }
-
-    #[test]
-    fn end_writes_shutdown_controls() {
-        let mut writer = writer();
-        writer.end();
-        assert_eq!(writer.written(), b"\x1b[0m\x1b[?25h\x1b[?1049l");
     }
 
     #[test]

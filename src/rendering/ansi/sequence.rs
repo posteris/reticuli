@@ -1,315 +1,301 @@
 use crate::common::{color::Color, digits::Digits, position::Position};
 
-pub trait Sequence: Sized {
+pub trait Sequence {
     fn encode(self, buffer: &mut Vec<u8>);
     fn length(self) -> usize;
 }
 
-pub struct Foreground(pub Color);
-impl Sequence for Foreground {
+#[inline]
+fn push_digits<const N: usize>(buffer: &mut Vec<u8>, value: impl Digits<N> + Copy) {
+    let ascii = value.ascii();
+    let count = value.count();
+
+    buffer.extend_from_slice(&ascii[N - count..]);
+}
+
+pub enum Control {
+    Alternate(bool),
+    Cursor(bool),
+    Clear,
+    Reset,
+}
+
+impl Control {
+    #[inline]
+    pub fn slice(self) -> &'static [u8] {
+        match self {
+            Self::Alternate(true) => b"\x1b[?1049h",
+            Self::Alternate(false) => b"\x1b[?1049l",
+            Self::Cursor(true) => b"\x1b[?25h",
+            Self::Cursor(false) => b"\x1b[?25l",
+            Self::Clear => b"\x1b[2J",
+            Self::Reset => b"\x1b[0m",
+        }
+    }
+}
+
+impl Sequence for Control {
     #[inline]
     fn encode(self, buffer: &mut Vec<u8>) {
-        let r_digits = Digits::lookup_u8(self.0.r());
-        let g_digits = Digits::lookup_u8(self.0.g());
-        let b_digits = Digits::lookup_u8(self.0.b());
+        buffer.extend_from_slice(self.slice());
+    }
 
-        buffer.extend_from_slice(b"\x1b[38;2;");
-        buffer.extend_from_slice(r_digits.ascii());
+    #[inline]
+    fn length(self) -> usize {
+        match self {
+            Self::Alternate(_) => 8,
+            Self::Cursor(_) => 6,
+            Self::Clear | Self::Reset => 4,
+        }
+    }
+}
+
+pub enum Style {
+    Foreground(Color),
+    Background(Color),
+}
+
+impl Sequence for Style {
+    #[inline]
+    fn encode(self, buffer: &mut Vec<u8>) {
+        let (prefix, color) = match self {
+            Self::Foreground(color) => (b"\x1b[38;2;", color),
+            Self::Background(color) => (b"\x1b[48;2;", color),
+        };
+
+        buffer.extend_from_slice(prefix);
+        push_digits(buffer, color.r());
         buffer.push(b';');
-        buffer.extend_from_slice(g_digits.ascii());
+        push_digits(buffer, color.g());
         buffer.push(b';');
-        buffer.extend_from_slice(b_digits.ascii());
+        push_digits(buffer, color.b());
         buffer.push(b'm');
     }
 
     #[inline]
     fn length(self) -> usize {
-        let r_digits = Digits::lookup_u8(self.0.r());
-        let g_digits = Digits::lookup_u8(self.0.g());
-        let b_digits = Digits::lookup_u8(self.0.b());
+        let color = match self {
+            Self::Foreground(color) => color,
+            Self::Background(color) => color,
+        };
 
-        10 + r_digits.count() + g_digits.count() + b_digits.count()
+        10 + color.r().count() + color.g().count() + color.b().count()
     }
 }
 
-pub struct Background(pub Color);
-impl Sequence for Background {
-    #[inline]
-    fn encode(self, buffer: &mut Vec<u8>) {
-        let r_digits = Digits::lookup_u8(self.0.r());
-        let g_digits = Digits::lookup_u8(self.0.g());
-        let b_digits = Digits::lookup_u8(self.0.b());
-
-        buffer.extend_from_slice(b"\x1b[48;2;");
-        buffer.extend_from_slice(r_digits.ascii());
-        buffer.push(b';');
-        buffer.extend_from_slice(g_digits.ascii());
-        buffer.push(b';');
-        buffer.extend_from_slice(b_digits.ascii());
-        buffer.push(b'm');
-    }
-
-    #[inline]
-    fn length(self) -> usize {
-        let r_digits = Digits::lookup_u8(self.0.r());
-        let g_digits = Digits::lookup_u8(self.0.g());
-        let b_digits = Digits::lookup_u8(self.0.b());
-
-        10 + r_digits.count() + g_digits.count() + b_digits.count()
-    }
+#[derive(Clone, Copy)]
+pub enum Motion {
+    Absolute(Position),
+    Column(u16),
+    Row(u16),
+    Up(u16),
+    Down(u16),
+    Right(u16),
+    Left(u16),
 }
 
-pub struct Alternate<const TOGGLE: bool>;
-impl Sequence for Alternate<true> {
+impl Sequence for Motion {
     #[inline]
     fn encode(self, buffer: &mut Vec<u8>) {
-        buffer.extend_from_slice(b"\x1b[?1049h");
-    }
-
-    #[inline]
-    fn length(self) -> usize {
-        8
-    }
-}
-impl Sequence for Alternate<false> {
-    #[inline]
-    fn encode(self, buffer: &mut Vec<u8>) {
-        buffer.extend_from_slice(b"\x1b[?1049l");
-    }
-
-    #[inline]
-    fn length(self) -> usize {
-        8
-    }
-}
-
-pub struct Cursor<const TOGGLE: bool>;
-impl Sequence for Cursor<true> {
-    #[inline]
-    fn encode(self, buffer: &mut Vec<u8>) {
-        buffer.extend_from_slice(b"\x1b[?25h");
-    }
-
-    #[inline]
-    fn length(self) -> usize {
-        6
-    }
-}
-impl Sequence for Cursor<false> {
-    #[inline]
-    fn encode(self, buffer: &mut Vec<u8>) {
-        buffer.extend_from_slice(b"\x1b[?25l")
-    }
-
-    #[inline]
-    fn length(self) -> usize {
-        6
-    }
-}
-
-pub struct Clear;
-impl Sequence for Clear {
-    #[inline]
-    fn encode(self, buffer: &mut Vec<u8>) {
-        buffer.extend_from_slice(b"\x1b[2J");
-    }
-
-    #[inline]
-    fn length(self) -> usize {
-        4
-    }
-}
-
-pub struct Reset;
-impl Sequence for Reset {
-    #[inline]
-    fn encode(self, buffer: &mut Vec<u8>) {
-        buffer.extend_from_slice(b"\x1b[0m");
-    }
-
-    #[inline]
-    fn length(self) -> usize {
-        4
-    }
-}
-
-pub struct Absolute(pub Position);
-impl Sequence for Absolute {
-    #[inline]
-    fn encode(self, buffer: &mut Vec<u8>) {
-        if self.0 == Position::ZERO {
-            buffer.extend_from_slice(b"\x1b[H");
-        } else {
-            let x_digits = Digits::from_u16(self.0.x().saturating_add(1));
-            let y_digits = Digits::from_u16(self.0.y().saturating_add(1));
-
-            buffer.extend_from_slice(b"\x1b[");
-            buffer.extend_from_slice(y_digits.ascii());
-            buffer.push(b';');
-            buffer.extend_from_slice(x_digits.ascii());
-            buffer.push(b'H');
+        match self {
+            Self::Absolute(Position::ZERO) => buffer.extend_from_slice(b"\x1b[H"),
+            Self::Absolute(position) => {
+                let col = position.x().saturating_add(1);
+                let row = position.y().saturating_add(1);
+                buffer.extend_from_slice(b"\x1b[");
+                push_digits(buffer, row);
+                buffer.push(b';');
+                push_digits(buffer, col);
+                buffer.push(b'H');
+            }
+            Self::Column(0) => buffer.extend_from_slice(b"\x1b[G"),
+            Self::Column(col) => {
+                let col = col.saturating_add(1);
+                buffer.extend_from_slice(b"\x1b[");
+                push_digits(buffer, col);
+                buffer.push(b'G');
+            }
+            Self::Row(0) => buffer.extend_from_slice(b"\x1b[d"),
+            Self::Row(row) => {
+                let row = row.saturating_add(1);
+                buffer.extend_from_slice(b"\x1b[");
+                push_digits(buffer, row);
+                buffer.push(b'd');
+            }
+            Self::Up(0) | Self::Up(1) => buffer.extend_from_slice(b"\x1b[A"),
+            Self::Up(count) => {
+                buffer.extend_from_slice(b"\x1b[");
+                push_digits(buffer, count);
+                buffer.push(b'A');
+            }
+            Self::Down(0) | Self::Down(1) => buffer.extend_from_slice(b"\x1b[B"),
+            Self::Down(count) => {
+                buffer.extend_from_slice(b"\x1b[");
+                push_digits(buffer, count);
+                buffer.push(b'B');
+            }
+            Self::Right(0) | Self::Right(1) => buffer.extend_from_slice(b"\x1b[C"),
+            Self::Right(count) => {
+                buffer.extend_from_slice(b"\x1b[");
+                push_digits(buffer, count);
+                buffer.push(b'C');
+            }
+            Self::Left(0) | Self::Left(1) => buffer.extend_from_slice(b"\x1b[D"),
+            Self::Left(count) => {
+                buffer.extend_from_slice(b"\x1b[");
+                push_digits(buffer, count);
+                buffer.push(b'D');
+            }
         }
     }
 
     #[inline]
     fn length(self) -> usize {
-        if self.0 == Position::ZERO {
-            3
-        } else {
-            let x_digits = Digits::from_u16(self.0.x().saturating_add(1));
-            let y_digits = Digits::from_u16(self.0.y().saturating_add(1));
-
-            4 + y_digits.count() + x_digits.count()
+        match self {
+            Self::Absolute(Position::ZERO)
+            | Self::Column(0)
+            | Self::Row(0)
+            | Self::Up(0)
+            | Self::Up(1)
+            | Self::Down(0)
+            | Self::Down(1)
+            | Self::Right(0)
+            | Self::Right(1)
+            | Self::Left(0)
+            | Self::Left(1) => 3,
+            Self::Absolute(position) => {
+                4 + position.x().saturating_add(1).count() + position.y().saturating_add(1).count()
+            }
+            Self::Column(value) | Self::Row(value) => 3 + value.saturating_add(1).count(),
+            Self::Up(count) | Self::Down(count) | Self::Right(count) | Self::Left(count) => {
+                3 + count.count()
+            }
         }
     }
 }
 
-pub struct Column(pub u16);
-impl Sequence for Column {
+impl Motion {
     #[inline]
-    fn encode(self, buffer: &mut Vec<u8>) {
-        if self.0 == 0 {
-            buffer.extend_from_slice(b"\x1b[G");
-        } else {
-            let digits = Digits::from_u16(self.0.saturating_add(1));
+    pub fn encode_shortest(buffer: &mut Vec<u8>, from: Option<Position>, to: Position) {
+        let Some(from) = from else {
+            Self::Absolute(to).encode(buffer);
+            return;
+        };
 
-            buffer.extend_from_slice(b"\x1b[");
-            buffer.extend_from_slice(digits.ascii());
-            buffer.push(b'G');
+        if from == to {
+            return;
         }
-    }
 
-    #[inline]
-    fn length(self) -> usize {
-        if self.0 == 0 {
-            3
+        let vertical = if from.y() == to.y() {
+            None
         } else {
-            3 + Digits::from_u16(self.0.saturating_add(1)).count()
-        }
-    }
-}
+            let distance = to.y().abs_diff(from.y());
+            let relative = if to.y() < from.y() {
+                Self::Up(distance)
+            } else {
+                Self::Down(distance)
+            };
+            let absolute = Self::Row(to.y());
 
-pub struct Row(pub u16);
-impl Sequence for Row {
-    #[inline]
-    fn encode(self, buffer: &mut Vec<u8>) {
-        if self.0 == 0 {
-            buffer.extend_from_slice(b"\x1b[d");
+            Some(if relative.length() <= absolute.length() {
+                relative
+            } else {
+                absolute
+            })
+        };
+
+        let horizontal = if from.x() == to.x() {
+            None
         } else {
-            let digits = Digits::from_u16(self.0.saturating_add(1));
+            let distance = to.x().abs_diff(from.x());
+            let relative = if to.x() < from.x() {
+                Self::Left(distance)
+            } else {
+                Self::Right(distance)
+            };
+            let absolute = Self::Column(to.x());
 
-            buffer.extend_from_slice(b"\x1b[");
-            buffer.extend_from_slice(digits.ascii());
-            buffer.push(b'd');
-        }
-    }
+            Some(if relative.length() <= absolute.length() {
+                relative
+            } else {
+                absolute
+            })
+        };
 
-    #[inline]
-    fn length(self) -> usize {
-        if self.0 == 0 {
-            3
+        let absolute = Self::Absolute(to);
+        let relative = vertical.map_or(0, |motion| motion.length())
+            + horizontal.map_or(0, |motion| motion.length());
+
+        if relative < absolute.length() {
+            if let Some(motion) = vertical {
+                motion.encode(buffer);
+            }
+            if let Some(motion) = horizontal {
+                motion.encode(buffer);
+            }
         } else {
-            3 + Digits::from_u16(self.0.saturating_add(1)).count()
-        }
-    }
-}
-
-pub struct Up(pub u16);
-impl Sequence for Up {
-    #[inline]
-    fn encode(self, buffer: &mut Vec<u8>) {
-        if self.0 == 0 || self.0 == 1 {
-            buffer.extend_from_slice(b"\x1b[A");
-        } else {
-            let digits = Digits::from_u16(self.0);
-
-            buffer.extend_from_slice(b"\x1b[");
-            buffer.extend_from_slice(digits.ascii());
-            buffer.push(b'A');
-        }
-    }
-
-    #[inline]
-    fn length(self) -> usize {
-        if self.0 == 0 || self.0 == 1 {
-            3
-        } else {
-            3 + Digits::from_u16(self.0).count()
+            absolute.encode(buffer);
         }
     }
 }
 
-pub struct Down(pub u16);
-impl Sequence for Down {
-    #[inline]
-    fn encode(self, buffer: &mut Vec<u8>) {
-        if self.0 == 0 || self.0 == 1 {
-            buffer.extend_from_slice(b"\x1b[B");
-        } else {
-            let digits = Digits::from_u16(self.0);
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-            buffer.extend_from_slice(b"\x1b[");
-            buffer.extend_from_slice(digits.ascii());
-            buffer.push(b'B');
-        }
+    #[test]
+    fn encodes_absolute_move_without_origin() {
+        let mut buffer = Vec::new();
+        Motion::encode_shortest(&mut buffer, None, Position::new(1, 2));
+
+        assert_eq!(buffer, b"\x1b[3;2H");
     }
 
-    #[inline]
-    fn length(self) -> usize {
-        if self.0 == 0 || self.0 == 1 {
-            3
-        } else {
-            3 + Digits::from_u16(self.0).count()
-        }
-    }
-}
+    #[test]
+    fn encodes_nothing_for_same_position() {
+        let mut buffer = Vec::new();
+        Motion::encode_shortest(&mut buffer, Some(Position::new(4, 7)), Position::new(4, 7));
 
-pub struct Right(pub u16);
-impl Sequence for Right {
-    #[inline]
-    fn encode(self, buffer: &mut Vec<u8>) {
-        if self.0 == 0 || self.0 == 1 {
-            buffer.extend_from_slice(b"\x1b[C");
-        } else {
-            let digits = Digits::from_u16(self.0);
-
-            buffer.extend_from_slice(b"\x1b[");
-            buffer.extend_from_slice(digits.ascii());
-            buffer.push(b'C');
-        }
+        assert!(buffer.is_empty());
     }
 
-    #[inline]
-    fn length(self) -> usize {
-        if self.0 == 0 || self.0 == 1 {
-            3
-        } else {
-            3 + Digits::from_u16(self.0).count()
-        }
-    }
-}
+    #[test]
+    fn prefers_absolute_when_relative_is_not_shorter() {
+        let mut buffer = Vec::new();
+        Motion::encode_shortest(&mut buffer, Some(Position::ZERO), Position::new(1, 2));
 
-pub struct Left(pub u16);
-impl Sequence for Left {
-    #[inline]
-    fn encode(self, buffer: &mut Vec<u8>) {
-        if self.0 == 0 || self.0 == 1 {
-            buffer.extend_from_slice(b"\x1b[D");
-        } else {
-            let digits = Digits::from_u16(self.0);
-
-            buffer.extend_from_slice(b"\x1b[");
-            buffer.extend_from_slice(digits.ascii());
-            buffer.push(b'D');
-        }
+        assert_eq!(buffer, b"\x1b[3;2H");
     }
 
-    #[inline]
-    fn length(self) -> usize {
-        if self.0 == 0 || self.0 == 1 {
-            3
-        } else {
-            3 + Digits::from_u16(self.0).count()
-        }
+    #[test]
+    fn prefers_relative_when_shorter() {
+        let mut buffer = Vec::new();
+        Motion::encode_shortest(
+            &mut buffer,
+            Some(Position::new(60_000, 60_000)),
+            Position::new(60_001, 60_001),
+        );
+
+        assert_eq!(buffer, b"\x1b[B\x1b[C");
+    }
+
+    #[test]
+    fn mixes_relative_and_absolute_axes() {
+        let mut buffer = Vec::new();
+        Motion::encode_shortest(
+            &mut buffer,
+            Some(Position::new(0, 60_000)),
+            Position::new(60_001, 60_001),
+        );
+
+        assert_eq!(buffer, b"\x1b[B\x1b[60001C");
+    }
+
+    #[test]
+    fn moves_on_one_axis() {
+        let mut buffer = Vec::new();
+        Motion::encode_shortest(&mut buffer, Some(Position::new(5, 5)), Position::new(9, 5));
+
+        assert_eq!(buffer, b"\x1b[4C");
     }
 }

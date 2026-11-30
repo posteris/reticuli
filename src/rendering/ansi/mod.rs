@@ -1,7 +1,6 @@
 mod error;
 mod platform;
 mod sequence;
-mod shortest;
 mod terminal;
 mod writer;
 

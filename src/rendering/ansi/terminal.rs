@@ -8,7 +8,7 @@ use std::{
 use crate::{
     common::size::Size,
     rendering::{
-        ansi::{Result, platform, writer::Writer},
+        ansi::{Result, platform, sequence::Control, writer::Writer},
         canvas::Canvas,
         pace::Pace,
         painter::Painter,
@@ -28,11 +28,11 @@ impl Terminal {
         let size = platform::terminal_size(&output)?.max(Size::ONE);
 
         let canvas = Canvas::new(size);
-        let mut writer = Writer::new(size);
-        writer.begin();
+        let writer = Writer::new(size);
 
-        output.write_all(writer.written())?;
-        writer.clear();
+        output.write_all(Control::Cursor(false).slice())?;
+        output.write_all(Control::Alternate(true).slice())?;
+        output.write_all(Control::Clear.slice())?;
 
         Ok(Self {
             canvas,
@@ -83,7 +83,8 @@ impl Terminal {
 
 impl Drop for Terminal {
     fn drop(&mut self) {
-        self.writer.end();
-        let _ = self.output.write_all(self.writer.written());
+        let _ = self.output.write_all(Control::Reset.slice());
+        let _ = self.output.write_all(Control::Cursor(true).slice());
+        let _ = self.output.write_all(Control::Alternate(false).slice());
     }
 }
