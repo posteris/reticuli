@@ -1,6 +1,22 @@
 use crate::common::size::Size;
 use std::fs::File;
 use std::io;
+use std::num::NonZeroU16;
+
+pub struct Platform;
+impl Platform {
+    #[inline]
+    /// Gets the File associated to the terminal's stdout.
+    pub fn get_terminal_file() -> io::Result<File> {
+        raw_stdout()
+    }
+
+    #[inline]
+    /// Gets the Size of the terminal associated to the file parameter.
+    pub fn get_terminal_size(file: &File) -> io::Result<Size> {
+        terminal_size(file)
+    }
+}
 
 #[cfg(windows)]
 fn enable_virtual_terminal(output: &File) -> io::Result<()> {
@@ -36,14 +52,14 @@ fn enable_virtual_terminal(output: &File) -> io::Result<()> {
 }
 
 #[cfg(unix)]
-pub fn raw_stdout() -> io::Result<File> {
+fn raw_stdout() -> io::Result<File> {
     use std::os::fd::AsFd;
     let fd = std::io::stdout().as_fd().try_clone_to_owned()?;
     Ok(std::fs::File::from(fd))
 }
 
 #[cfg(windows)]
-pub fn raw_stdout() -> io::Result<File> {
+fn raw_stdout() -> io::Result<File> {
     use std::os::windows::io::AsHandle;
     let handle = std::io::stdout().as_handle().try_clone_to_owned()?;
     let file = std::fs::File::from(handle);
@@ -52,15 +68,7 @@ pub fn raw_stdout() -> io::Result<File> {
 }
 
 #[cfg(windows)]
-fn invalid_dimensions() -> io::Error {
-    io::Error::new(
-        io::ErrorKind::InvalidData,
-        "terminal dimensions are outside the supported range",
-    )
-}
-
-#[cfg(windows)]
-pub fn terminal_size(output: &File) -> io::Result<Size> {
+fn terminal_size(output: &File) -> io::Result<Size> {
     use std::ffi::c_void;
     use std::os::windows::io::AsRawHandle;
 
@@ -117,8 +125,11 @@ pub fn terminal_size(output: &File) -> io::Result<Size> {
 
     let width = i32::from(info.window.right) - i32::from(info.window.left) + 1;
     let height = i32::from(info.window.bottom) - i32::from(info.window.top) + 1;
-    let width = u16::try_from(width).map_err(|_| invalid_dimensions())?;
-    let height = u16::try_from(height).map_err(|_| invalid_dimensions())?;
+    let width = width.clamp(1, u16::MAX as i32) as u16;
+    let height = height.clamp(1, u16::MAX as i32) as u16;
+
+    let width = NonZeroU16::new(width).unwrap_or(NonZeroU16::MIN);
+    let height = NonZeroU16::new(height).unwrap_or(NonZeroU16::MIN);
 
     Ok(Size::new(width, height))
 }
@@ -163,11 +174,14 @@ fn unix_terminal_size(output: &File, request: std::ffi::c_ulong) -> io::Result<S
         return Err(io::Error::last_os_error());
     }
 
-    Ok(Size::new(window.ws_col, window.ws_row))
+    let width = NonZeroU16::new(window.ws_col).unwrap_or(NonZeroU16::MIN);
+    let height = NonZeroU16::new(window.ws_row).unwrap_or(NonZeroU16::MIN);
+
+    Ok(Size::new(width, height))
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
-pub fn terminal_size(output: &File) -> io::Result<Size> {
+fn terminal_size(output: &File) -> io::Result<Size> {
     unix_terminal_size(output, 0x5413)
 }
 
@@ -179,7 +193,7 @@ pub fn terminal_size(output: &File) -> io::Result<Size> {
     target_os = "netbsd",
     target_os = "dragonfly"
 ))]
-pub fn terminal_size(output: &File) -> io::Result<Size> {
+fn terminal_size(output: &File) -> io::Result<Size> {
     unix_terminal_size(output, 0x4008_7468)
 }
 
@@ -194,7 +208,7 @@ pub fn terminal_size(output: &File) -> io::Result<Size> {
     target_os = "netbsd",
     target_os = "dragonfly"
 )))]
-pub fn terminal_size(_output: &File) -> io::Result<Size> {
+fn terminal_size(_output: &File) -> io::Result<Size> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         "terminal size is not supported on this platform",

@@ -126,13 +126,15 @@ impl Writer {
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroU16;
+
     use super::*;
 
     const GLYPH_A: Glyph = Glyph::from_u8(b'a');
     const GLYPH_B: Glyph = Glyph::from_u8(b'b');
 
     fn size() -> Size {
-        Size::new(4, 2)
+        Size::new(NonZeroU16::new(4).unwrap(), NonZeroU16::new(2).unwrap())
     }
 
     fn writer() -> Writer {

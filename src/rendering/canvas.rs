@@ -272,6 +272,8 @@ impl Canvas {
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroU16;
+
     use super::*;
     use crate::common::{color::Color, glyph::Glyph};
 
@@ -279,7 +281,10 @@ mod tests {
     const A: Cell = Cell::new(Color::BLACK, Color::BLACK, GLYPH_A);
 
     fn size(width: u16, height: u16) -> Size {
-        Size::new(width, height)
+        Size::new(
+            NonZeroU16::new(width).unwrap(),
+            NonZeroU16::new(height).unwrap(),
+        )
     }
 
     fn positions(canvas: &Canvas) -> Vec<Position> {

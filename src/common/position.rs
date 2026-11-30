@@ -1,7 +1,5 @@
 use std::ops::Add;
 
-use crate::common::size::Size;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Position {
     x: u16,
@@ -28,15 +26,6 @@ impl Position {
     }
 
     #[inline]
-    pub const fn flatten(self, size: Size) -> Option<u32> {
-        if size.contains(self) {
-            Some(self.y as u32 * size.width() as u32 + self.x as u32)
-        } else {
-            None
-        }
-    }
-
-    #[inline]
     pub const fn with_x(self, x: u16) -> Self {
         Self { x, y: self.y }
     }
@@ -60,11 +49,6 @@ impl Position {
             x: self.x,
             y: y + self.y,
         }
-    }
-
-    #[inline]
-    pub const fn distance(self, to: Self) -> Size {
-        Size::new(self.x.abs_diff(to.x), self.y.abs_diff(to.y))
     }
 }
 

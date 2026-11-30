@@ -26,10 +26,9 @@ impl Default for Checker {
 
 impl Painter for Checker {
     fn paint(&mut self, canvas: &mut Canvas) -> Pace {
-        let interval = Pace::interval(60);
-        let pace = Pace::from(interval);
+        let pace = Pace::every(Pace::FPS60);
         let elapsed = self.origin.elapsed();
-        let shift = (elapsed.as_nanos() / interval.as_nanos()) as u32;
+        let shift = (elapsed.as_nanos() / Pace::FPS60.as_nanos()) as u32;
 
         canvas.fill_with(|position| {
             let x = position.x() as u32 + shift;

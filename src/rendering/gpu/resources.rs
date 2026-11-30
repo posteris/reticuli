@@ -1,4 +1,4 @@
-use std::mem::size_of;
+use std::{mem::size_of, num::NonZeroU16};
 
 use bytemuck::cast_slice;
 use winit::dpi::PhysicalSize;
@@ -14,10 +14,16 @@ pub(super) fn cells_bytes(size: Size) -> u64 {
 }
 
 #[inline]
+fn dimension(pixels: u32, cell: u32) -> NonZeroU16 {
+    let cells = (pixels / cell).clamp(1, u16::MAX as u32) as u16;
+    NonZeroU16::new(cells).unwrap_or(NonZeroU16::MIN)
+}
+
+#[inline]
 pub(super) fn grid_size(pixels: PhysicalSize<u32>) -> Size {
     Size::new(
-        (pixels.width / CELL_WIDTH_PX).clamp(1, u16::MAX as u32) as u16,
-        (pixels.height / CELL_HEIGHT_PX).clamp(1, u16::MAX as u32) as u16,
+        dimension(pixels.width, CELL_WIDTH_PX),
+        dimension(pixels.height, CELL_HEIGHT_PX),
     )
 }
 

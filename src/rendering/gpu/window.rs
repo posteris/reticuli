@@ -36,7 +36,7 @@ struct App<'a, P: Painter> {
 impl Window {
     #[inline]
     pub fn new(size: Size) -> Self {
-        let size = size.max(Size::ONE);
+        let size = size.max(Size::MIN);
 
         Self {
             canvas: Canvas::new(size),
