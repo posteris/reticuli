@@ -1,51 +1,51 @@
-#[derive(Clone, Copy)]
-pub struct Digits<const C: usize>([u8; C]);
+pub trait Digits<const N: usize> {
+    fn ascii(self) -> [u8; N];
+    fn count(self) -> usize;
+}
 
-impl<const C: usize> Digits<C> {
+impl Digits<3> for u8 {
     #[inline]
-    pub const fn as_bytes(self) -> [u8; C] {
-        self.0
+    fn ascii(self) -> [u8; 3] {
+        static LOOKUP_U8: [[u8; 3]; 256] = {
+            let mut table = [[0; 3]; 256];
+            let mut i = 0;
+            while i < 256 {
+                table[i] = [
+                    b'0' + (i / 100 % 10) as u8,
+                    b'0' + (i / 10 % 10) as u8,
+                    b'0' + (i % 10) as u8,
+                ];
+                i += 1;
+            }
+            table
+        };
+
+        LOOKUP_U8[self as usize]
+    }
+
+    #[inline]
+    fn count(self) -> usize {
+        1 + (self >= 10) as usize + (self >= 100) as usize
     }
 }
 
-impl Digits<3> {
+impl Digits<5> for u16 {
     #[inline]
-    pub const fn from_u8(value: u8) -> Self {
-        Self([
-            b'0' + value / 100,
-            b'0' + value / 10 % 10,
-            b'0' + value % 10,
-        ])
+    fn ascii(self) -> [u8; 5] {
+        [
+            b'0' + (self / 10000) as u8,
+            b'0' + (self / 1000 % 10) as u8,
+            b'0' + (self / 100 % 10) as u8,
+            b'0' + (self / 10 % 10) as u8,
+            b'0' + (self % 10) as u8,
+        ]
     }
 
     #[inline]
-    pub fn lookup_u8(value: u8) -> Self {
-        static DIGITS3: [Digits<3>; 256] = Digits::<3>::create_lookup_table();
-        DIGITS3[value as usize]
-    }
-
-    const fn create_lookup_table() -> [Self; 256] {
-        let mut table = [Self::from_u8(0); 256];
-        let mut i = 0;
-
-        while i < 256 {
-            table[i] = Self::from_u8(i as u8);
-            i += 1;
-        }
-
-        table
-    }
-}
-
-impl Digits<5> {
-    #[inline]
-    pub const fn from_u16(value: u16) -> Self {
-        Self([
-            b'0' + (value / 10000) as u8,
-            b'0' + (value / 1000 % 10) as u8,
-            b'0' + (value / 100 % 10) as u8,
-            b'0' + (value / 10 % 10) as u8,
-            b'0' + (value % 10) as u8,
-        ])
+    fn count(self) -> usize {
+        1 + (self >= 10) as usize
+            + (self >= 100) as usize
+            + (self >= 1000) as usize
+            + (self >= 10_000) as usize
     }
 }

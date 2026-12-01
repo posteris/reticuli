@@ -1,17 +1,18 @@
-use crate::common::color::Color;
+use crate::common::{color::Color, glyph::Glyph};
 
+#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cell {
     foreground: Color,
     background: Color,
-    glyph: u8,
+    glyph: Glyph,
 }
 
 impl Cell {
-    pub const EMPTY: Self = Self::new(Color::BLACK, Color::BLACK, b' ');
+    pub const EMPTY: Self = Self::new(Color::BLACK, Color::BLACK, Glyph::SPACE);
 
     #[inline]
-    pub const fn new(foreground: Color, background: Color, glyph: u8) -> Self {
+    pub const fn new(foreground: Color, background: Color, glyph: Glyph) -> Self {
         Self {
             foreground,
             background,
@@ -21,11 +22,7 @@ impl Cell {
 
     #[inline]
     pub const fn solid(color: Color) -> Self {
-        Self {
-            foreground: Color::BLACK,
-            background: color,
-            glyph: b' ',
-        }
+        Self::new(Color::BLACK, color, Glyph::SPACE)
     }
 
     #[inline]
@@ -39,7 +36,7 @@ impl Cell {
     }
 
     #[inline]
-    pub const fn glyph(&self) -> u8 {
+    pub const fn glyph(&self) -> Glyph {
         self.glyph
     }
 }
