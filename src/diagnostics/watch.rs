@@ -10,7 +10,6 @@ impl Drop for Sample<'_> {
     }
 }
 
-#[derive(Clone, Copy)]
 pub struct Watch {
     elapsed: Duration,
     laps: u32,
