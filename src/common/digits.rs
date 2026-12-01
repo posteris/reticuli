@@ -6,7 +6,7 @@ pub trait Digits<const N: usize> {
 impl Digits<3> for u8 {
     #[inline]
     fn ascii(self) -> [u8; 3] {
-        const LOOKUP_U8: [[u8; 3]; 256] = {
+        static LOOKUP_U8: [[u8; 3]; 256] = {
             let mut table = [[0; 3]; 256];
             let mut i = 0;
             while i < 256 {
