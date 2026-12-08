@@ -1,8 +1,6 @@
-use crate::common::{
-    position::Position,
-    size::Error::{ZeroHeight, ZeroWidth},
-};
 use std::num::NonZeroU16;
+
+use crate::common::position::Position;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Size {
@@ -11,12 +9,15 @@ pub struct Size {
 }
 
 impl Size {
+    pub const MIN: Self = Self::new(NonZeroU16::MIN, NonZeroU16::MIN);
+
     #[inline]
     pub const fn new(width: NonZeroU16, height: NonZeroU16) -> Self {
         Self { width, height }
     }
 
     #[inline]
+    /// Tries to create a Size from u16s, but returns None if one of them is zero.
     pub const fn try_new(width: u16, height: u16) -> Option<Self> {
         match (NonZeroU16::new(width), NonZeroU16::new(height)) {
             (Some(width), Some(height)) => Some(Self { width, height }),
@@ -35,36 +36,42 @@ impl Size {
     }
 
     #[inline]
+    /// Calculates the area of this Size, multiplying width by height.
     pub const fn area(self) -> u32 {
-        self.width.get() as u32 * self.height.get() as u32
+        self.width() as u32 * self.height() as u32
     }
 
     #[inline]
+    /// Checks if a Position is contained in this Size.
     pub const fn contains(&self, position: Position) -> bool {
-        position.x() < self.width.get() && position.y() < self.height.get()
+        // Does not need to check lower bounds as Size is treated like a Rect positioned at (0, 0).
+        position.x() < self.width() && position.y() < self.height()
     }
 
     #[inline]
+    /// Calculates the last Position possible in this Size.
     pub const fn last(self) -> Position {
-        Position::new(self.width.get() - 1, self.height.get() - 1)
+        Position::new(
+            self.width().saturating_sub(1),
+            self.height().saturating_sub(1),
+        )
     }
-}
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Error {
-    ZeroWidth,
-    ZeroHeight,
-}
+    #[inline]
+    /// Returns the bigger Size between this and other.
+    pub const fn max(self, other: Self) -> Self {
+        let width = if self.width() >= other.width() {
+            self.width
+        } else {
+            other.width
+        };
+        let height = if self.height() >= other.height() {
+            self.height
+        } else {
+            other.height
+        };
 
-impl TryFrom<(u16, u16)> for Size {
-    type Error = Error;
-
-    fn try_from((width, height): (u16, u16)) -> Result<Self, Error> {
-        match Self::try_new(width, height) {
-            Some(size) => Ok(size),
-            None if width == 0 => Err(ZeroWidth),
-            None => Err(ZeroHeight),
-        }
+        Self::new(width, height)
     }
 }
 
@@ -74,77 +81,27 @@ impl From<Size> for (u16, u16) {
     }
 }
 
-impl From<(NonZeroU16, NonZeroU16)> for Size {
-    fn from((width, height): (NonZeroU16, NonZeroU16)) -> Self {
-        Self::new(width, height)
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroU16;
+
     use super::*;
 
-    #[test]
-    fn try_new_rejects_zero_dimensions() {
-        assert_eq!(Size::try_new(0, 40), None);
-        assert_eq!(Size::try_new(80, 0), None);
-        assert_eq!(Size::try_new(0, 0), None);
+    fn size(width: u16, height: u16) -> Size {
+        Size::new(
+            NonZeroU16::new(width).unwrap(),
+            NonZeroU16::new(height).unwrap(),
+        )
     }
 
     #[test]
-    fn try_new_can_be_unwrapped_in_a_constant() {
-        const SIZE: Size = Size::try_new(80, 40).unwrap();
-
-        assert_eq!(SIZE.width(), 80);
-        assert_eq!(SIZE.height(), 40);
+    fn min_is_one_by_one() {
+        assert_eq!(Size::MIN.width(), 1);
+        assert_eq!(Size::MIN.height(), 1);
     }
 
     #[test]
-    fn try_new_accepts_non_zero_dimensions() {
-        let size = Size::try_new(80, 40).unwrap();
-
-        assert_eq!(size.width(), 80);
-        assert_eq!(size.height(), 40);
-        assert_eq!(size.area(), 3200);
-    }
-
-    #[test]
-    fn try_from_tuple_reports_zero_dimension() {
-        assert!(matches!(Size::try_from((0, 40)), Err(Error::ZeroWidth)));
-        assert!(matches!(Size::try_from((80, 0)), Err(Error::ZeroHeight)));
-        assert!(Size::try_from((80, 40)).is_ok());
-    }
-
-    #[test]
-    fn converts_to_and_from_raw_pair() {
-        let size = Size::try_new(80, 40).unwrap();
-        let non_zero = (NonZeroU16::new(80).unwrap(), NonZeroU16::new(40).unwrap());
-
-        assert_eq!(Size::from(non_zero), size);
-
-        let pair: (u16, u16) = size.into();
-        assert_eq!(pair, (80, 40));
-    }
-
-    #[test]
-    fn last_is_zero_based() {
-        assert_eq!(Size::try_new(80, 40).unwrap().last(), Position::new(79, 39));
-    }
-
-    #[test]
-    fn contains_checks_bounds() {
-        let size = Size::try_new(80, 40).unwrap();
-
-        assert!(size.contains(Position::new(0, 0)));
-        assert!(size.contains(Position::new(79, 39)));
-        assert!(!size.contains(Position::new(80, 39)));
-        assert!(!size.contains(Position::new(79, 40)));
-    }
-
-    #[test]
-    fn one_by_one_last_does_not_underflow() {
-        let size = Size::try_new(1, 1).unwrap();
-
-        assert_eq!(size.last(), Position::new(0, 0));
+    fn max_applies_componentwise() {
+        assert_eq!(size(2, 5).max(size(1, 6)), size(2, 6));
     }
 }

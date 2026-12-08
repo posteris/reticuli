@@ -1,31 +1,37 @@
+#[repr(C, align(4))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Color([u8; 3]);
+pub struct Color {
+    r: u8,
+    g: u8,
+    b: u8,
+    a: u8,
+}
 
 impl Color {
-    pub const BLACK: Self = Self::new(0, 0, 0);
+    pub const BLACK: Self = Self::new(0, 0, 0, 255);
 
     #[inline]
-    pub const fn new(r: u8, g: u8, b: u8) -> Self {
-        Self([r, g, b])
-    }
-
-    #[inline]
-    pub const fn values(&self) -> [u8; 3] {
-        self.0
+    pub const fn new(r: u8, g: u8, b: u8, a: u8) -> Self {
+        Self { r, g, b, a }
     }
 
     #[inline]
     pub const fn r(&self) -> u8 {
-        self.values()[0]
+        self.r
     }
 
     #[inline]
     pub const fn g(&self) -> u8 {
-        self.values()[1]
+        self.g
     }
 
     #[inline]
     pub const fn b(&self) -> u8 {
-        self.values()[2]
+        self.b
+    }
+
+    #[inline]
+    pub const fn a(&self) -> u8 {
+        self.a
     }
 }

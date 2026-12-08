@@ -1,7 +1,5 @@
 use std::ops::Add;
 
-use crate::common::size::Size;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Position {
     x: u16,
@@ -10,6 +8,7 @@ pub struct Position {
 
 impl Position {
     pub const ZERO: Self = Self::new(0, 0);
+    pub const ONE: Self = Self::new(1, 1);
 
     #[inline]
     pub const fn new(x: u16, y: u16) -> Self {
@@ -27,25 +26,19 @@ impl Position {
     }
 
     #[inline]
-    pub const fn flatten(self, size: Size) -> Option<u32> {
-        if size.contains(self) {
-            Some(self.y as u32 * size.width() as u32 + self.x as u32)
-        } else {
-            None
-        }
-    }
-
-    #[inline]
+    /// Returns this Position with the x component changed.
     pub const fn with_x(self, x: u16) -> Self {
         Self { x, y: self.y }
     }
 
     #[inline]
+    /// Returns this Position with the y component changed.
     pub const fn with_y(self, y: u16) -> Self {
         Self { x: self.x, y }
     }
 
     #[inline]
+    /// Returns this Position with the x component incremented.
     pub const fn add_x(self, x: u16) -> Self {
         Self {
             x: x + self.x,
@@ -54,6 +47,7 @@ impl Position {
     }
 
     #[inline]
+    /// Returns this Position with the y component incremented.
     pub const fn add_y(self, y: u16) -> Self {
         Self {
             x: self.x,
@@ -62,11 +56,17 @@ impl Position {
     }
 }
 
+impl From<Position> for (u16, u16) {
+    fn from(position: Position) -> Self {
+        (position.x(), position.y())
+    }
+}
+
 impl Add for Position {
     type Output = Position;
     #[inline]
     fn add(self, rhs: Self) -> Self::Output {
-        Position::new(self.x + rhs.x, self.y + rhs.y)
+        Position::new(self.x() + rhs.x(), self.y() + rhs.y())
     }
 }
 
@@ -74,6 +74,6 @@ impl Add<(u16, u16)> for Position {
     type Output = Position;
     #[inline]
     fn add(self, rhs: (u16, u16)) -> Self::Output {
-        Position::new(self.x + rhs.0, self.y + rhs.1)
+        Position::new(self.x() + rhs.0, self.y() + rhs.1)
     }
 }

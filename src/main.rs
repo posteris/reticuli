@@ -1,12 +1,18 @@
-use reticuli::rendering::{ansi::terminal::Terminal, renderer::Renderer};
-use std::io::Result;
+use reticuli::{
+    common::size::Size,
+    diagnostics::checker::Checker,
+    rendering::{ansi::Terminal, gpu::Window},
+};
 
-fn main() -> Result<()> {
-    let duration = {
-        let mut terminal = Terminal::new()?;
-        terminal.bench(10_000)?
-    };
-
-    println!("render: {}us", duration.as_micros());
-    Ok(())
+fn main() {
+    match std::env::args().nth(1).as_deref() {
+        Some("--window") => {
+            let size = Size::try_new(80, 40).unwrap();
+            Window::new(Checker::new(), size).run().unwrap();
+        }
+        Some("--terminal") => {
+            Terminal::new(Checker::new()).unwrap().run().unwrap();
+        }
+        Some(_) | None => println!("Usage: reticuli --window | --terminal"),
+    }
 }
