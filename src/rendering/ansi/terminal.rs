@@ -5,16 +5,21 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::rendering::{
-    ansi::{Result, platform::Platform, sequence::Control, writer::Writer},
-    canvas::Canvas,
-    pace::Pace,
-    painter::Painter,
+use crate::{
+    common::{
+        cell::Cell,
+        matrix::{Grid, Shape},
+    },
+    rendering::{
+        ansi::{Result, platform::Platform, sequence::Control, writer::Writer},
+        pace::Pace,
+        painter::Painter,
+    },
 };
 
 pub struct Terminal<P> {
     painter: P,
-    canvas: Canvas,
+    canvas: Grid<Cell>,
     writer: Writer,
     output: File,
 }
@@ -25,7 +30,8 @@ impl<P: Painter> Terminal<P> {
         let mut output = Platform::get_terminal_file()?;
         let size = Platform::get_terminal_size(&output)?;
 
-        let canvas = Canvas::new(size);
+        let shape = Shape([size.height() as usize, size.width() as usize]);
+        let canvas = Grid::new(shape, Cell::EMPTY);
         let writer = Writer::new(size);
 
         output.write_all(Control::Cursor(false).slice())?;
