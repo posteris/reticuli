@@ -1,5 +1,7 @@
-use super::{cell::Cell, position::Position, size::Size};
+use super::{cell::Cell, position::Position, row::Row, size::Size};
+use std::ops::{Index, IndexMut};
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Grid {
     cells: Vec<Cell>,
     size: Size,
@@ -41,34 +43,54 @@ impl Grid {
     }
 
     #[inline]
-    pub fn rows(&self) -> impl ExactSizeIterator<Item = &[Cell]> {
+    pub fn rows(&self) -> impl ExactSizeIterator<Item = &Row> {
         let width = usize::from(self.size.width());
-        self.cells.chunks_exact(width)
+        self.cells.chunks_exact(width).map(|r| r.into())
     }
 
     #[inline]
-    pub fn rows_mut(&mut self) -> impl ExactSizeIterator<Item = &mut [Cell]> {
+    pub fn rows_mut(&mut self) -> impl ExactSizeIterator<Item = &mut Row> {
         let width = usize::from(self.size.width());
-        self.cells.chunks_exact_mut(width)
+        self.cells.chunks_exact_mut(width).map(|r| r.into())
     }
 
     #[inline]
-    pub fn row(&self, y: u16) -> Option<&[Cell]> {
+    pub fn row(&self, y: u16) -> Option<&Row> {
         self.rows().nth(usize::from(y))
     }
 
     #[inline]
-    pub fn row_mut(&mut self, y: u16) -> Option<&mut [Cell]> {
+    pub fn row_mut(&mut self, y: u16) -> Option<&mut Row> {
         self.rows_mut().nth(usize::from(y))
     }
 
     #[inline]
-    pub fn get(&self, position: Position) -> Option<&Cell> {
-        self.row(position.y())?.get(position.x() as usize)
-    }
+    pub fn diff(&self, base: &Grid) -> impl Iterator<Item = (Position, Cell)> {
+        // Report this through Diagnostics once a Logger is ready.
+        debug_assert_eq!(self.size(), base.size());
 
+        self.rows()
+            .zip(base.rows())
+            .enumerate()
+            .filter(|(_, (curr, base))| curr != base)
+            .flat_map(|(y, (curr, base))| {
+                curr.diff(base)
+                    .map(move |(x, cell)| (Position::new(x, y as u16), cell))
+            })
+    }
+}
+
+impl Index<u16> for Grid {
+    type Output = Row;
     #[inline]
-    pub fn get_mut(&mut self, position: Position) -> Option<&mut Cell> {
-        self.row_mut(position.y())?.get_mut(position.x() as usize)
+    fn index(&self, y: u16) -> &Self::Output {
+        self.row(y).expect("y was out of bounds")
+    }
+}
+
+impl IndexMut<u16> for Grid {
+    #[inline]
+    fn index_mut(&mut self, y: u16) -> &mut Self::Output {
+        self.row_mut(y).expect("y was out of bounds")
     }
 }

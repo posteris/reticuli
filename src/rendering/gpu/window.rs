@@ -5,8 +5,8 @@ use winit::{
 };
 
 use crate::{
-    common::size::Size,
-    rendering::{canvas::Canvas, pace::Pace, painter::Painter},
+    common::{grid::Grid, size::Size},
+    rendering::{pace::Pace, painter::Painter},
 };
 
 use super::{
@@ -19,7 +19,7 @@ use super::{
 
 pub struct Window<P> {
     painter: P,
-    canvas: Canvas,
+    frame: Grid,
     state: Option<State>,
     // winit callbacks cannot return errors, so setup failures are held here and
     // returned by Window::run once the event loop exits.
@@ -29,11 +29,15 @@ pub struct Window<P> {
 impl<P: Painter> Window<P> {
     #[inline]
     pub fn new(painter: P, size: Size) -> Self {
+        let frame = Grid::new(size);
+        let state = None;
+        let error = None;
+
         Self {
             painter,
-            canvas: Canvas::new(size),
-            state: None,
-            error: None,
+            frame,
+            state,
+            error,
         }
     }
 
@@ -65,7 +69,7 @@ impl<P: Painter> Window<P> {
 
             WindowEvent::Resized(pixels) => {
                 let size = grid_size(pixels);
-                self.canvas.resize(size);
+                self.frame.resize(size);
 
                 if let Some(state) = &mut self.state
                     && pixels.width > 0
@@ -126,7 +130,7 @@ impl<P: Painter> Window<P> {
             }
         };
 
-        match self.painter.paint(&mut self.canvas) {
+        match self.painter.paint(&mut self.frame) {
             Pace::Soon => self.request_redraw(),
             Pace::At(deadline) => {
                 event_loop.set_control_flow(ControlFlow::WaitUntil(deadline));
@@ -136,7 +140,7 @@ impl<P: Painter> Window<P> {
         }
 
         state.queue.write_buffer(&state.cells_buffer, 0, unsafe {
-            cells_as_bytes(self.canvas.cells())
+            cells_as_bytes(self.frame.cells())
         });
 
         let view = texture
@@ -171,16 +175,14 @@ impl<P: Painter> Window<P> {
         if reconfigure {
             state.surface.configure(&state.device, &state.config);
         }
-
-        self.canvas.clear_delta();
     }
 }
 
 impl<P: Painter> ApplicationHandler for Window<P> {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        match State::new(event_loop, self.canvas.size()) {
+        match State::new(event_loop, self.frame.size()) {
             Ok((state, size)) => {
-                self.canvas.resize(size);
+                self.frame.resize(size);
                 self.state = Some(state);
                 self.request_redraw();
             }

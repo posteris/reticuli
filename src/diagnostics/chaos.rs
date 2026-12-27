@@ -1,8 +1,8 @@
 use std::time::Instant;
 
 use crate::{
-    common::{cell::Cell, color::Color},
-    rendering::{canvas::Canvas, pace::Pace, painter::Painter},
+    common::{cell::Cell, color::Color, grid::Grid},
+    rendering::{pace::Pace, painter::Painter},
 };
 
 pub struct Chaos {
@@ -25,21 +25,23 @@ impl Default for Chaos {
 }
 
 impl Painter for Chaos {
-    fn paint(&mut self, canvas: &mut Canvas) -> Pace {
+    fn paint(&mut self, frame: &mut Grid) -> Pace {
         let seed = self.origin.elapsed().as_micros() as u32;
 
-        canvas.fill_with(|position| {
-            let (xh, yh) = (u32::from(position.x()), u32::from(position.y()));
-            let mut h = xh
-                .wrapping_mul(374_761_393)
-                .wrapping_add(yh.wrapping_mul(668_265_263))
-                .wrapping_add(seed.wrapping_mul(2_246_822_519));
-            h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
-            h ^= h >> 16;
+        for (y, row) in frame.rows_mut().enumerate() {
+            for (x, cell) in row.cells_mut().iter_mut().enumerate() {
+                let (xh, yh) = (x as u32, y as u32);
+                let mut h = xh
+                    .wrapping_mul(374_761_393)
+                    .wrapping_add(yh.wrapping_mul(668_265_263))
+                    .wrapping_add(seed.wrapping_mul(2_246_822_519));
+                h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
+                h ^= h >> 16;
 
-            let color = Color::new(h as u8, (h >> 8) as u8, (h >> 16) as u8, 255);
-            Cell::solid(color)
-        });
+                let color = Color::new(h as u8, (h >> 8) as u8, (h >> 16) as u8, 255);
+                *cell = Cell::solid(color);
+            }
+        }
 
         Pace::Soon
     }
