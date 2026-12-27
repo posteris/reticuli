@@ -8,14 +8,14 @@ pub struct Row([Cell]);
 impl From<&[Cell]> for &Row {
     #[inline]
     fn from(cells: &[Cell]) -> Self {
-        unsafe { &*(cells as *const [Cell] as *const Self) }
+        unsafe { &*(cells as *const [Cell] as *const Row) }
     }
 }
 
 impl From<&mut [Cell]> for &mut Row {
     #[inline]
     fn from(cells: &mut [Cell]) -> Self {
-        unsafe { &mut *(cells as *mut [Cell] as *mut Self) }
+        unsafe { &mut *(cells as *mut [Cell] as *mut Row) }
     }
 }
 
