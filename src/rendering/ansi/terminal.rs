@@ -1,3 +1,8 @@
+use super::{Result, platform::Platform, sequence::Control, writer::Writer};
+use crate::{
+    common::grid::Grid,
+    rendering::{pace::Pace, painter::Painter},
+};
 use std::{
     fs::File,
     io::Write,
@@ -5,18 +10,20 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::rendering::{
-    ansi::{Result, platform::Platform, sequence::Control, writer::Writer},
-    canvas::Canvas,
-    pace::Pace,
-    painter::Painter,
-};
-
 pub struct Terminal<P> {
     painter: P,
-    canvas: Canvas,
+    current: Grid,
+    previous: Grid,
     writer: Writer,
     output: File,
+}
+
+impl<P> Drop for Terminal<P> {
+    fn drop(&mut self) {
+        let _ = self.output.write_all(Control::Reset.slice());
+        let _ = self.output.write_all(Control::Alternate(false).slice());
+        let _ = self.output.write_all(Control::Cursor(true).slice());
+    }
 }
 
 impl<P: Painter> Terminal<P> {
@@ -25,7 +32,8 @@ impl<P: Painter> Terminal<P> {
         let mut output = Platform::get_terminal_file()?;
         let size = Platform::get_terminal_size(&output)?;
 
-        let canvas = Canvas::new(size);
+        let current = Grid::new(size);
+        let previous = Grid::new(size);
         let writer = Writer::new(size);
 
         output.write_all(Control::Cursor(false).slice())?;
@@ -34,7 +42,8 @@ impl<P: Painter> Terminal<P> {
 
         Ok(Self {
             painter,
-            canvas,
+            current,
+            previous,
             writer,
             output,
         })
@@ -46,18 +55,19 @@ impl<P: Painter> Terminal<P> {
 
         loop {
             let size = Platform::get_terminal_size(&self.output)?;
-            if self.canvas.size() != size {
-                self.canvas.resize(size);
+            if self.current.size() != size {
+                self.current.resize(size);
+                self.previous.resize(size);
                 self.writer.resize(size);
             }
 
-            let pace = self.painter.paint(&mut self.canvas);
+            let pace = self.painter.paint(&mut self.current);
 
-            for delta in self.canvas.delta() {
-                self.writer.emit_move(delta.position());
-                self.writer.emit_foreground(delta.cell().foreground());
-                self.writer.emit_background(delta.cell().background());
-                self.writer.emit_glyph(delta.cell().glyph());
+            for (position, cell) in self.current.diff(&self.previous) {
+                self.writer.emit_move(position);
+                self.writer.emit_foreground(cell.foreground());
+                self.writer.emit_background(cell.background());
+                self.writer.emit_glyph(cell.glyph());
             }
 
             if let Err(error) = self.output.write_all(self.writer.written()) {
@@ -67,7 +77,9 @@ impl<P: Painter> Terminal<P> {
             }
 
             self.writer.clear();
-            self.canvas.clear_delta();
+            self.previous
+                .cells_mut()
+                .copy_from_slice(self.current.cells());
 
             match pace {
                 Pace::Soon => {}
@@ -78,13 +90,5 @@ impl<P: Painter> Terminal<P> {
                 Pace::Stop => return Ok(()),
             }
         }
-    }
-}
-
-impl<P> Drop for Terminal<P> {
-    fn drop(&mut self) {
-        let _ = self.output.write_all(Control::Reset.slice());
-        let _ = self.output.write_all(Control::Alternate(false).slice());
-        let _ = self.output.write_all(Control::Cursor(true).slice());
     }
 }

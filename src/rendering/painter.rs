@@ -1,5 +1,5 @@
-use crate::rendering::{canvas::Canvas, pace::Pace};
+use crate::{common::grid::Grid, rendering::pace::Pace};
 
 pub trait Painter {
-    fn paint(&mut self, canvas: &mut Canvas) -> Pace;
+    fn paint(&mut self, frame: &mut Grid) -> Pace;
 }
