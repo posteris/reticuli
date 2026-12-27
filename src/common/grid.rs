@@ -45,13 +45,13 @@ impl Grid {
     #[inline]
     pub fn rows(&self) -> impl ExactSizeIterator<Item = &Row> {
         let width = usize::from(self.size.width());
-        self.cells.chunks_exact(width).map(|r| r.into())
+        self.cells.chunks_exact(width).map(Row::from_slice)
     }
 
     #[inline]
     pub fn rows_mut(&mut self) -> impl ExactSizeIterator<Item = &mut Row> {
         let width = usize::from(self.size.width());
-        self.cells.chunks_exact_mut(width).map(|r| r.into())
+        self.cells.chunks_exact_mut(width).map(Row::from_slice_mut)
     }
 
     #[inline]
