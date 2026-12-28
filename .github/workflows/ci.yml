@@ -50,8 +50,8 @@ jobs:
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: Test
         run: cargo test --locked
-  status:
-    name: Status
+  all:
+    name: All
     if: always()
     needs: [format, check]
     runs-on: ubuntu-latest
