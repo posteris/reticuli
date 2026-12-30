@@ -3,9 +3,8 @@ struct VertexOut {
 };
 
 struct Cell {
-    foreground: u32,
-    background: u32,
-    glyph: u32,
+    word0: u32, // [fg.r, fg.g, fg.b, glyph]
+    word1: u32, // [bg.r, bg.g, bg.b, pad]
 };
 
 struct Grid {
@@ -40,8 +39,11 @@ fn fs_main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     }
 
     let index = coord.y * grid.size.x + coord.x;
+    let cell = cells[index];
 
-    // Terminal SGR colors are RGB-only, so keep alpha opaque for parity.
-    let background = unpack4x8unorm(cells[index].background);
-    return vec4f(background.rgb, 1.0);
+    let foreground = unpack4x8unorm(cell.word0).rgb;
+    let background = unpack4x8unorm(cell.word1).rgb;
+    let glyph = cell.word0 >> 24u;
+
+    return vec4f(background, 1.0);
 }

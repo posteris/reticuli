@@ -6,6 +6,7 @@ pub struct Cell {
     foreground: Color,
     glyph: Glyph,
     background: Color,
+    _pad: u8,
 }
 
 impl Cell {
@@ -17,6 +18,7 @@ impl Cell {
             foreground,
             background,
             glyph,
+            _pad: 0,
         }
     }
 
