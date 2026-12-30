@@ -2,7 +2,6 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Glyph {
     codepoint: u8,
-    _pad: [u8; 3],
 }
 
 impl Glyph {
@@ -10,8 +9,7 @@ impl Glyph {
 
     #[inline]
     pub const fn from_u8(codepoint: u8) -> Self {
-        let _pad = [0; 3];
-        Self { codepoint, _pad }
+        Self { codepoint }
     }
 
     #[inline]

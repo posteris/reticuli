@@ -1,11 +1,11 @@
 use crate::common::{color::Color, glyph::Glyph};
 
-#[repr(C)]
+#[repr(C, align(4))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cell {
     foreground: Color,
-    background: Color,
     glyph: Glyph,
+    background: Color,
 }
 
 impl Cell {

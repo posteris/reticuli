@@ -38,7 +38,7 @@ impl Painter for Chaos {
                 h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
                 h ^= h >> 16;
 
-                let color = Color::new(h as u8, (h >> 8) as u8, (h >> 16) as u8, 255);
+                let color = Color::new(h as u8, (h >> 8) as u8, (h >> 16) as u8);
                 *cell = Cell::solid(color);
             }
         }

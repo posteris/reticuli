@@ -36,9 +36,9 @@ impl Painter for Checker {
                 let y = y as u32;
 
                 if (x / 3) % 2 == (y / 3) % 2 {
-                    *cell = Cell::solid(Color::new(230, 120, 40, 255));
+                    *cell = Cell::solid(Color::new(230, 120, 40));
                 } else {
-                    *cell = Cell::solid(Color::new(20, 30, 50, 255));
+                    *cell = Cell::solid(Color::new(20, 30, 50));
                 }
             }
         }
